@@ -141,6 +141,10 @@ Write-Host "Đã cập nhật version: $newPubspecVersion" -ForegroundColor Gree
 # 6. Tùy chọn đóng gói APK Release cục bộ
 $targetApkPath = ""
 if ($BuildLocalApk) {
+    $keyPropsPath = Join-Path -Path $mobileDir -ChildPath "android\key.properties"
+    if (-not (Test-Path $keyPropsPath)) {
+        throw "Thiếu mobile-app/android/key.properties! Không cho phép phát hành APK ký debug để tránh xung đột cập nhật OTA."
+    }
     Write-Host "`n[4/6] Đóng gói Android Release APK cục bộ..." -ForegroundColor Yellow
     Push-Location $mobileDir
     try {
@@ -149,6 +153,14 @@ if ($BuildLocalApk) {
     } finally { Pop-Location }
 
     $releaseApkPath = Join-Path -Path $mobileDir -ChildPath "build\app\outputs\flutter-apk\app-release.apk"
+    $apkSigner = Get-ChildItem "$env:LOCALAPPDATA\Android\Sdk\build-tools\*\apksigner.bat" -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1
+    if ($apkSigner) {
+        $certInfo = & $apkSigner.FullName verify --print-certs $releaseApkPath 2>&1 | Out-String
+        if ($LASTEXITCODE -ne 0) { throw "Xác minh chữ ký APK thất bại!`n$certInfo" }
+        if ($certInfo -match "CN=Android Debug") {
+            throw "Phát hiện APK bị ký bằng Android Debug keystore! Đã huỷ để tránh xung đột cập nhật."
+        }
+    }
     $artifactsDir = Join-Path -Path $repoRoot -ChildPath "release-artifacts"
     if (-not (Test-Path $artifactsDir)) { New-Item -ItemType Directory -Path $artifactsDir -Force | Out-Null }
     $targetApkPath = Join-Path -Path $artifactsDir -ChildPath "MiRouter-$tag.apk"

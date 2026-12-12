@@ -56,11 +56,44 @@ jobs:
           channel: stable
           cache: true
 
+      - name: Configure Android Release Signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_STORE_PASSWORD" ] || [ -z "$ANDROID_KEY_ALIAS" ] || [ -z "$ANDROID_KEY_PASSWORD" ]; then
+            echo "::error::Thiếu Android Release Signing Secrets (ANDROID_KEYSTORE_BASE64, ANDROID_STORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD)."
+            exit 1
+          fi
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > mobile-app/android/app/upload-keystore.jks
+          cat > mobile-app/android/key.properties <<EOF
+          storePassword=${ANDROID_STORE_PASSWORD}
+          keyPassword=${ANDROID_KEY_PASSWORD}
+          keyAlias=${ANDROID_KEY_ALIAS}
+          storeFile=upload-keystore.jks
+          EOF
+
       - name: Build Android Release APK
         working-directory: mobile-app
         run: |
           flutter pub get
           flutter build apk --release
+
+      - name: Verify APK Release Signature
+        run: |
+          APKSIGNER=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$APKSIGNER" ]; then
+            CERT_OUT=$("$APKSIGNER" verify --print-certs mobile-app/build/app/outputs/flutter-apk/app-release.apk)
+          else
+            CERT_OUT=$(keytool -printcert -jarfile mobile-app/build/app/outputs/flutter-apk/app-release.apk)
+          fi
+          echo "$CERT_OUT" | grep -E "certificate DN:|SHA-256|Owner:|SHA256:" || echo "$CERT_OUT"
+          if echo "$CERT_OUT" | grep -q "CN=Android Debug"; then
+            echo "::error::APK đang bị ký bằng Android Debug keystore! Huỷ phát hành để tránh xung đột cập nhật OTA."
+            exit 1
+          fi
 
       - name: Stage APK artifact
         run: |

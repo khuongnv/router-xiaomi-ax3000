@@ -31,7 +31,10 @@ mobile-app/ios/Flutter/ephemeral/
 *.aab
 *.ipa
 
-# Sensitive Telegram credentials (local only)
+# Sensitive Telegram credentials & Android release signing keys (local only)
 .inv
 docs/.telegram
 .telegram
+mobile-app/android/key.properties
+*.jks
+*.keystore
