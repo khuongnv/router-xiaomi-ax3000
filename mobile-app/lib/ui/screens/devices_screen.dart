@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
@@ -5,6 +7,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/utils/formatters.dart';
 import '../../data/router/device_block_service.dart';
 import '../../data/router/router_api.dart';
+import '../../data/storage/device_activity_store.dart';
 import '../widgets/feedback.dart';
 import '../widgets/glass_stat_filter_bar.dart';
 
@@ -18,26 +21,44 @@ class DevicesScreen extends StatefulWidget {
 }
 
 class _DevicesScreenState extends State<DevicesScreen> {
+  static const _activityStore = DeviceActivityStore();
   late final _service = DeviceBlockService(widget.api);
   final _searchCtrl = TextEditingController();
   List<DeviceItem> _all = const [];
+  // Mặc định khởi tạo hướng Whitelist để giữ giao diện nhất quán, tránh giật đổi bố cục khi đang tải.
   RouterBlockDiagnostics _diag = const RouterBlockDiagnostics(
     isApMode: false,
     ipv6Enabled: false,
-    wifiFilterEnabled: false,
-    wifiFilterMode: 0,
+    wifiFilterEnabled: true,
+    wifiFilterMode: 1,
     activeRuleCount: 0,
   );
   String _tab = 'all';
   String _query = '';
   bool _loading = true;
+  bool _hasLoaded = false;
   int _hiddenCount = 0;
   final Set<String> _busyMacs = {};
 
   @override
   void initState() {
     super.initState();
+    unawaited(_hydrateCachedMode());
     _load();
+  }
+
+  Future<void> _hydrateCachedMode() async {
+    final isWl = await _activityStore.loadLastWhitelistMode(defaultValue: true);
+    if (!mounted || _hasLoaded) return;
+    setState(() {
+      _diag = RouterBlockDiagnostics(
+        isApMode: _diag.isApMode,
+        ipv6Enabled: _diag.ipv6Enabled,
+        wifiFilterEnabled: true,
+        wifiFilterMode: isWl ? 1 : 0,
+        activeRuleCount: _diag.activeRuleCount,
+      );
+    });
   }
 
   @override
@@ -50,14 +71,13 @@ class _DevicesScreenState extends State<DevicesScreen> {
     setState(() => _loading = true);
     try {
       final snap = await _service.loadSnapshot();
+      unawaited(_activityStore.saveLastWhitelistMode(snap.diagnostics.isWhitelistMode));
       if (mounted) {
         setState(() {
           _all = snap.devices;
           _diag = snap.diagnostics;
           _hiddenCount = snap.hiddenCount;
-          final isWl = _diag.isWhitelistMode;
-          if (isWl && _tab == 'blocked') _tab = 'denied';
-          if (!isWl && (_tab == 'allowed' || _tab == 'denied')) _tab = 'all';
+          _hasLoaded = true;
         });
       }
     } catch (e) {
@@ -147,7 +167,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
     if (cnt == 0) return;
     if (!await confirmAction(
       context,
-      'Dọn gọn $cnt thiết bị đã offline (không thuộc Whitelist/Blacklist)?\nThiết bị sẽ tự hiện lại nếu kết nối lại Wi-Fi.',
+      'Dọn gọn $cnt thiết bị đã offline (không thuộc Whitelist/Blacklist)?\nBạn có thể bấm Rescan bất cứ lúc nào để khôi phục lại toàn bộ danh sách từ router.',
       ok: 'Dọn gọn',
     )) {
       return;
@@ -157,10 +177,12 @@ class _DevicesScreenState extends State<DevicesScreen> {
     await _load();
   }
 
-  Future<void> _restoreHidden() async {
+  /// Xoá toàn bộ danh sách đã ẩn cục bộ và quét lại nguyên bản từ router.
+  Future<void> _rescanFromRouter() async {
+    if (_loading) return;
     await _service.restoreHiddenDevices();
-    if (mounted) showMessage(context, '✓ Đã khôi phục danh sách thiết bị đã ẩn');
     await _load();
+    if (mounted) showMessage(context, '✓ Đã quét lại toàn bộ danh sách thiết bị từ router');
   }
 
   Future<void> _unblockAll() async {
@@ -311,30 +333,24 @@ class _DevicesScreenState extends State<DevicesScreen> {
   Widget build(BuildContext context) {
     final isWl = _diag.isWhitelistMode;
     final onlineCount = _all.where((x) => x.online).length;
-    final blockedCount = _all.where((x) => x.isBlocked).length;
-    final allowedCount = _all.where((x) => x.whitelisted).length;
+    final allowedCount = _all.where((x) => x.isAllowedInMode(isWl)).length;
     final deniedCount = _all.length - allowedCount;
+    final blockedCount = _all.where((x) => x.isBlocked).length;
 
-    final filterOptions = isWl
-        ? [
-            StatFilterOption(key: 'all', label: 'Tất cả', count: _all.length, accentColor: AppColors.accent),
-            StatFilterOption(key: 'online', label: 'Online', count: onlineCount, accentColor: AppColors.good),
-            StatFilterOption(key: 'allowed', label: 'Cho phép', count: allowedCount, accentColor: AppColors.blue),
-            StatFilterOption(key: 'denied', label: 'Chưa phép', count: deniedCount, accentColor: AppColors.bad),
-          ]
-        : [
-            StatFilterOption(key: 'all', label: 'Tất cả', count: _all.length, accentColor: AppColors.accent),
-            StatFilterOption(key: 'online', label: 'Online', count: onlineCount, accentColor: AppColors.good),
-            StatFilterOption(key: 'blocked', label: 'Đang chặn', count: blockedCount, accentColor: AppColors.bad),
-          ];
+    // Cố định 4 cột đồng nhất cho cả Whitelist & Blacklist -> không bao giờ giật layout lúc load hay đổi chế độ.
+    final filterOptions = [
+      StatFilterOption(key: 'all', label: 'Tất cả', count: _all.length, accentColor: AppColors.accent),
+      StatFilterOption(key: 'online', label: 'Online', count: onlineCount, accentColor: AppColors.good),
+      StatFilterOption(key: 'allowed', label: 'Cho phép', count: allowedCount, accentColor: AppColors.blue),
+      StatFilterOption(key: 'denied', label: 'Chưa phép', count: deniedCount, accentColor: AppColors.bad),
+    ];
 
     final ql = _query.trim().toLowerCase();
     final list = _all.where((x) {
       return switch (_tab) {
         'online' => x.online,
-        'allowed' => x.whitelisted,
-        'denied' => !x.whitelisted,
-        'blocked' => x.isBlocked,
+        'allowed' => x.isAllowedInMode(isWl),
+        'denied' => !x.isAllowedInMode(isWl),
         _ => true,
       };
     }).where((x) => ql.isEmpty || [x.name, x.originName, x.mac, ...x.ips].join(' ').toLowerCase().contains(ql)).toList();
@@ -342,13 +358,14 @@ class _DevicesScreenState extends State<DevicesScreen> {
     final missingOnline = isWl ? _all.where((x) => x.online && !x.whitelisted).toList() : const <DeviceItem>[];
     final cleanableCount = _all.where((x) => x.isCleanable).length;
     final warnings = [
-      ..._diag.warnings,
-      if (isWl && _all.any((x) => x.whitelisted && x.isRandomizedMac))
+      if (_hasLoaded) ..._diag.warnings,
+      if (_hasLoaded && isWl && _all.any((x) => x.whitelisted && x.isRandomizedMac))
         'Một số máy trong Whitelist đang bật MAC ngẫu nhiên — nên tắt trên máy đó để tránh đổi MAC.',
     ];
 
     final modeColor = isWl ? AppColors.good : (blockedCount > 0 ? AppColors.bad : AppColors.textSecondary);
-    final modeText = isWl ? 'Whitelist · ${_diag.activeRuleCount} cho phép' : 'Blacklist · ${_diag.activeRuleCount} chặn';
+    final ruleCountText = _hasLoaded ? '${_diag.activeRuleCount}' : '...';
+    final modeText = isWl ? 'Whitelist · $ruleCountText cho phép' : 'Blacklist · $ruleCountText chặn';
 
     return Column(children: [
       // 1. Header Strip siêu gọn: trạng thái chế độ (chỉ đọc) + nút Dọn + Menu ⋯
@@ -421,8 +438,8 @@ class _DevicesScreenState extends State<DevicesScreen> {
                   _syncOnlineToWhitelist();
                 case 'unblock_all':
                   _unblockAll();
-                case 'restore_hidden':
-                  _restoreHidden();
+                case 'rescan':
+                  _rescanFromRouter();
                 case 'open_system':
                   widget.onOpenSystem?.call();
                 case 'refresh':
@@ -448,20 +465,19 @@ class _DevicesScreenState extends State<DevicesScreen> {
                     Text('Bỏ chặn tất cả ($blockedCount)'),
                   ]),
                 ),
-              if (_hiddenCount > 0)
-                PopupMenuItem(
-                  value: 'restore_hidden',
-                  child: Row(children: [
-                    const Icon(Icons.visibility_rounded, size: 18, color: AppColors.textSecondary),
-                    const SizedBox(width: 10),
-                    Text('Hiện lại thiết bị đã ẩn ($_hiddenCount)'),
-                  ]),
-                ),
+              PopupMenuItem(
+                value: 'rescan',
+                child: Row(children: [
+                  const Icon(Icons.radar_rounded, size: 18, color: AppColors.blue),
+                  const SizedBox(width: 10),
+                  Text(_hiddenCount > 0 ? 'Rescan toàn bộ từ router (+$_hiddenCount đã ẩn)' : 'Rescan toàn bộ từ router'),
+                ]),
+              ),
               if (widget.onOpenSystem != null)
                 const PopupMenuItem(
                   value: 'open_system',
                   child: Row(children: [
-                    Icon(Icons.shield_outlined, size: 18, color: AppColors.blue),
+                    Icon(Icons.shield_outlined, size: 18, color: AppColors.good),
                     SizedBox(width: 10),
                     Text('Đổi chế độ lọc (Hệ thống)'),
                   ]),
@@ -533,7 +549,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
         ),
       ),
 
-      // 3. Thanh Thống kê kiêm Bộ lọc Liquid Glass (thay thế ChoiceChip)
+      // 3. Thanh Thống kê kiêm Bộ lọc Liquid Glass (4 cột cố định cho cả Whitelist & Blacklist)
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
         child: GlassStatFilterBar(
@@ -543,7 +559,53 @@ class _DevicesScreenState extends State<DevicesScreen> {
         ),
       ),
 
-      // 4. Dòng cảnh báo gọn (chạm để xem chi tiết)
+      // 4. Thanh Rescan trực tiếp trong tab Chưa phép (khôi phục toàn bộ list theo router)
+      if (_tab == 'denied')
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+            decoration: BoxDecoration(
+              color: const Color(0xFF141416),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.rim, width: 0.75),
+            ),
+            child: Row(children: [
+              const Icon(Icons.history_rounded, size: 14, color: AppColors.textSecondary),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Text(
+                  _hiddenCount > 0
+                      ? 'Đang ẩn $_hiddenCount máy offline đã dọn'
+                      : 'Khôi phục toàn bộ danh sách từ router',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
+                ),
+              ),
+              const SizedBox(width: 8),
+              InkWell(
+                borderRadius: BorderRadius.circular(999),
+                onTap: _loading ? null : _rescanFromRouter,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: AppColors.blue.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: AppColors.blue.withValues(alpha: 0.40), width: 0.75),
+                  ),
+                  child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(Icons.radar_rounded, size: 13, color: AppColors.blue),
+                    SizedBox(width: 4),
+                    Text('Rescan', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: AppColors.blue)),
+                  ]),
+                ),
+              ),
+            ]),
+          ),
+        ),
+
+      // 5. Dòng cảnh báo gọn (chạm để xem chi tiết)
       if (warnings.isNotEmpty)
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
@@ -578,14 +640,28 @@ class _DevicesScreenState extends State<DevicesScreen> {
 
       if (_loading) const LinearProgressIndicator(minHeight: 2),
 
-      // 5. Danh sách thiết bị
+      // 6. Danh sách thiết bị
       Expanded(
         child: RefreshIndicator(
           onRefresh: _load,
           child: list.isEmpty
               ? ListView(
-                  padding: const EdgeInsets.all(40),
-                  children: const [Center(child: Text('Không có thiết bị phù hợp', style: TextStyle(color: AppColors.textSecondary)))],
+                  padding: const EdgeInsets.fromLTRB(24, 48, 24, 120),
+                  children: [
+                    Column(children: [
+                      const Icon(Icons.devices_other_rounded, size: 36, color: AppColors.textSecondary),
+                      const SizedBox(height: 10),
+                      const Text('Không có thiết bị phù hợp', style: TextStyle(color: AppColors.textSecondary)),
+                      if (_tab == 'denied' || _hiddenCount > 0) ...[
+                        const SizedBox(height: 14),
+                        FilledButton.tonalIcon(
+                          onPressed: _loading ? null : _rescanFromRouter,
+                          icon: const Icon(Icons.radar_rounded, size: 17),
+                          label: Text(_hiddenCount > 0 ? 'Rescan từ router (+$_hiddenCount đã ẩn)' : 'Rescan từ router'),
+                        ),
+                      ],
+                    ]),
+                  ],
                 )
               : ListView.builder(
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 110),

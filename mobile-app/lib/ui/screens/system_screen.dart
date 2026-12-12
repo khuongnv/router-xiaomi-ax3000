@@ -7,10 +7,10 @@ import '../../core/theme/app_colors.dart';
 import '../../core/utils/formatters.dart';
 import '../../data/router/device_block_service.dart';
 import '../../data/router/router_api.dart';
+import '../../data/storage/device_activity_store.dart';
 import '../../data/update/update_service.dart';
 import '../widgets/feedback.dart';
 import '../widgets/glass_card.dart';
-import '../widgets/stat_card.dart';
 
 class SystemScreen extends StatefulWidget {
   const SystemScreen({
@@ -31,18 +31,21 @@ class SystemScreen extends StatefulWidget {
 }
 
 class _SystemScreenState extends State<SystemScreen> {
+  static const _activityStore = DeviceActivityStore();
   final _updater = const UpdateService();
   late final _blockService = DeviceBlockService(widget.api);
   final _routerName = TextEditingController();
   Map<String, dynamic> _sys = {}, _rom = {}, _wan = {}, _ppp = {}, _lan = {}, _dhcp = {};
   List<DeviceItem> _devices = const [];
+  // Mặc định khởi tạo hướng Whitelist + nạp cache để tránh nháy sai trạng thái lúc đang tải.
   RouterBlockDiagnostics _filterDiag = const RouterBlockDiagnostics(
     isApMode: false,
     ipv6Enabled: false,
-    wifiFilterEnabled: false,
-    wifiFilterMode: 0,
+    wifiFilterEnabled: true,
+    wifiFilterMode: 1,
     activeRuleCount: 0,
   );
+  bool _hasLoadedFilter = false;
   bool _switchingMode = false;
   String _appVersion = '...';
   AppRelease? _latestRelease;
@@ -56,11 +59,26 @@ class _SystemScreenState extends State<SystemScreen> {
   void initState() {
     super.initState();
     _latestRelease = widget.initialRelease;
+    unawaited(_hydrateCachedMode());
     _load();
     _loadAppVersion();
     if (_latestRelease == null) {
       unawaited(_checkAppUpdate(silent: true));
     }
+  }
+
+  Future<void> _hydrateCachedMode() async {
+    final isWl = await _activityStore.loadLastWhitelistMode(defaultValue: true);
+    if (!mounted || _hasLoadedFilter) return;
+    setState(() {
+      _filterDiag = RouterBlockDiagnostics(
+        isApMode: _filterDiag.isApMode,
+        ipv6Enabled: _filterDiag.ipv6Enabled,
+        wifiFilterEnabled: true,
+        wifiFilterMode: isWl ? 1 : 0,
+        activeRuleCount: _filterDiag.activeRuleCount,
+      );
+    });
   }
 
   @override
@@ -92,6 +110,9 @@ class _SystemScreenState extends State<SystemScreen> {
       } catch (_) {
         // Không làm hỏng phần thông tin hệ thống nếu API MAC filter tạm lỗi.
       }
+      if (filterSnap != null) {
+        unawaited(_activityStore.saveLastWhitelistMode(filterSnap.diagnostics.isWhitelistMode));
+      }
       if (mounted) {
         setState(() {
           _sys = results[0];
@@ -104,6 +125,7 @@ class _SystemScreenState extends State<SystemScreen> {
           if (filterSnap != null) {
             _devices = filterSnap.devices;
             _filterDiag = filterSnap.diagnostics;
+            _hasLoadedFilter = true;
           }
         });
       }
@@ -129,6 +151,7 @@ class _SystemScreenState extends State<SystemScreen> {
       try {
         final r = await _blockService.switchToBlacklist();
         if (mounted) showResult(context, r);
+        unawaited(_activityStore.saveLastWhitelistMode(false));
         await Future<void>.delayed(const Duration(milliseconds: 1200));
         await _load();
       } catch (e) {
@@ -149,6 +172,7 @@ class _SystemScreenState extends State<SystemScreen> {
         setState(() {
           _devices = snap.devices;
           _filterDiag = snap.diagnostics;
+          _hasLoadedFilter = true;
         });
       }
     } catch (_) {}
@@ -172,6 +196,7 @@ class _SystemScreenState extends State<SystemScreen> {
       final res = await _blockService.switchToWhitelist(latestDevices);
       if (mounted) showMessage(context, res.message);
       if (res.ok) {
+        unawaited(_activityStore.saveLastWhitelistMode(true));
         await Future<void>.delayed(const Duration(milliseconds: 1500));
         await _load();
       }
@@ -250,13 +275,11 @@ class _SystemScreenState extends State<SystemScreen> {
     final rel = _latestRelease;
     if (rel == null || _downloading) return;
 
-    // Trên iOS hoặc release không có APK -> mở trang GitHub Release
     if (!UpdateService.supportsInAppInstall || rel.apkUrl == null) {
       await _openUrl(rel.apkUrl ?? rel.pageUrl);
       return;
     }
 
-    // Nếu đã tải sẵn bản này (VD vừa bật quyền xong quay lại), mở cài đặt ngay!
     if (_downloadedApkPath != null) {
       await _triggerInstall(_downloadedApkPath!);
       return;
@@ -332,49 +355,134 @@ class _SystemScreenState extends State<SystemScreen> {
     final li = (_lan['info'] ?? const <String, dynamic>{}) as Map;
     final di = (_dhcp['info'] ?? const <String, dynamic>{}) as Map;
     final lanIpv4 = (li['ipv4'] as List? ?? const []);
+    final lanIp = lanIpv4.isNotEmpty && lanIpv4.first is Map ? '${lanIpv4.first['ip'] ?? '-'}' : '-';
+    final wanIp = '${(_ppp['ip'] as Map?)?['address'] ?? '-'}';
+    final wanSub = [
+      if ('${(wi['details'] as Map?)?['wanType'] ?? ''}'.isNotEmpty) '${(wi['details'] as Map?)?['wanType']}',
+      if ('${wi['gateWay'] ?? _ppp['gw'] ?? ''}'.isNotEmpty) 'GW ${wi['gateWay'] ?? _ppp['gw']}',
+      if (((_ppp['dns'] as List?) ?? const []).isNotEmpty) 'DNS ${((_ppp['dns'] as List?) ?? const []).join(', ')}',
+    ].join(' · ');
+    final dhcpOn = di['ignore'] == '0';
+    final needRomUpdate = _rom['needUpdate'] == 1;
     final newVer = RegExp(r'_([\d.]+)\.bin').firstMatch('${_rom['downloadUrl'] ?? ''}')?.group(1);
 
     final rel = _latestRelease;
     final prog = _downloadProgress;
     final isWl = _filterDiag.isWhitelistMode;
+    final ruleCountLabel = _hasLoadedFilter ? '${_filterDiag.activeRuleCount}' : '...';
     final missingOnline = isWl ? _devices.where((d) => d.online && !d.whitelisted).toList() : const <DeviceItem>[];
     final filterWarnings = [
-      ..._filterDiag.warnings,
-      if (isWl && _devices.any((d) => d.whitelisted && d.isRandomizedMac))
+      if (_hasLoadedFilter) ..._filterDiag.warnings,
+      if (_hasLoadedFilter && isWl && _devices.any((d) => d.whitelisted && d.isRandomizedMac))
         'Một số máy trong Whitelist đang bật MAC ngẫu nhiên — nên tắt trên máy đó để tránh đổi MAC.',
     ];
 
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(padding: const EdgeInsets.symmetric(horizontal: 16), children: [
-        StatCard(title: 'Model', value: '${hw['platform'] ?? '-'}', sub: 'SN ${hw['sn'] ?? ''}\nMAC ${hw['mac'] ?? ''}'),
-        const SizedBox(height: 10),
-        StatCard(
-          title: 'Firmware Router',
-          value: '${hw['version'] ?? '-'}',
-          sub: _rom['needUpdate'] == 1 ? 'Có bản mới: ${newVer ?? '?'}' : 'Đang ở bản mới nhất',
+        // 1. Hero Router Card (gom Model + Firmware + SN/MAC/Uptime)
+        GlassCard(
+          padding: const EdgeInsets.all(15),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: AppColors.accent.withValues(alpha: 0.16),
+                ),
+                child: const Icon(Icons.router_rounded, size: 22, color: AppColors.accent),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(
+                    '${hw['platform'] ?? 'Mi Router AX3000'}',
+                    style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Uptime ${formatDuration(li['uptime'] ?? 0)}',
+                    style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                  ),
+                ]),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                decoration: BoxDecoration(
+                  color: (needRomUpdate ? AppColors.warn : AppColors.good).withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: (needRomUpdate ? AppColors.warn : AppColors.good).withValues(alpha: 0.35),
+                    width: 0.65,
+                  ),
+                ),
+                child: Text(
+                  needRomUpdate ? 'Mới: ${newVer ?? '?'}' : 'fw ${hw['version'] ?? '-'}',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: needRomUpdate ? AppColors.warn : AppColors.good,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+            ]),
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.30),
+                borderRadius: BorderRadius.circular(13),
+                border: Border.all(color: AppColors.rim, width: 0.6),
+              ),
+              child: Column(children: [
+                _KvRow(label: 'Serial', value: '${hw['sn'] ?? '-'}'),
+                const SizedBox(height: 4),
+                _KvRow(label: 'MAC', value: '${hw['mac'] ?? '-'}'),
+              ]),
+            ),
+          ]),
         ),
-        const SizedBox(height: 10),
-        StatCard(
-          title: 'WAN',
-          value: '${(_ppp['ip'] as Map?)?['address'] ?? '-'}',
-          sub: '${(wi['details'] as Map?)?['wanType'] ?? ''} · GW ${wi['gateWay'] ?? _ppp['gw'] ?? ''}\n'
-              'DNS ${((_ppp['dns'] as List?) ?? const []).join(', ')}',
+
+        // 2. Grouped Network Card (gom WAN + LAN + DHCP vào 1 GlassCard gọn gàng)
+        const SectionTitle('Thông số mạng'),
+        GlassCard(
+          padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 12),
+          child: Column(children: [
+            _NetRow(
+              icon: Icons.public_rounded,
+              iconColor: AppColors.blue,
+              title: 'WAN',
+              value: wanIp,
+              sub: wanSub.isNotEmpty ? wanSub : 'Chưa có thông tin WAN',
+            ),
+            const Divider(height: 18, thickness: 0.5, color: AppColors.rim),
+            _NetRow(
+              icon: Icons.lan_rounded,
+              iconColor: AppColors.good,
+              title: 'LAN',
+              value: lanIp,
+              sub: 'Cổng nội bộ · Uptime ${formatDuration(li['uptime'] ?? 0)}',
+            ),
+            const Divider(height: 18, thickness: 0.5, color: AppColors.rim),
+            _NetRow(
+              icon: Icons.hub_rounded,
+              iconColor: dhcpOn ? AppColors.accent : AppColors.textSecondary,
+              title: 'DHCP',
+              value: dhcpOn ? 'Đang bật' : 'Đang tắt',
+              valueColor: dhcpOn ? AppColors.good : AppColors.textSecondary,
+              sub: 'Từ .${di['start'] ?? '-'}, ${di['limit'] ?? '-'} địa chỉ · lease ${di['leasetime'] ?? '-'}',
+            ),
+          ]),
         ),
-        const SizedBox(height: 10),
-        StatCard(
-          title: 'LAN',
-          value: '${lanIpv4.isNotEmpty && lanIpv4.first is Map ? lanIpv4.first['ip'] : '-'}',
-          sub: 'Uptime ${formatDuration(li['uptime'] ?? 0)}',
-        ),
-        const SizedBox(height: 10),
-        StatCard(
-          title: 'DHCP',
-          value: di['ignore'] == '0' ? 'Đang bật' : 'Đang tắt',
-          sub: 'Từ .${di['start'] ?? '-'}, ${di['limit'] ?? '-'} địa chỉ, lease ${di['leasetime'] ?? '-'}',
-        ),
+
+        // 3. Kiểm soát truy cập Wi-Fi (Blacklist <-> Whitelist)
         const SectionTitle('Kiểm soát truy cập Wi-Fi'),
         GlassCard(
+          padding: const EdgeInsets.all(15),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
               const Expanded(
@@ -388,7 +496,7 @@ class _SystemScreenState extends State<SystemScreen> {
                   border: Border.all(color: (isWl ? AppColors.good : AppColors.bad).withValues(alpha: 0.35), width: 0.6),
                 ),
                 child: Text(
-                  isWl ? '${_filterDiag.activeRuleCount} cho phép' : '${_filterDiag.activeRuleCount} đang chặn',
+                  isWl ? '$ruleCountLabel cho phép' : '$ruleCountLabel đang chặn',
                   style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: isWl ? AppColors.good : AppColors.bad),
                 ),
               ),
@@ -471,29 +579,74 @@ class _SystemScreenState extends State<SystemScreen> {
             ],
           ]),
         ),
+
+        // 4. Tên router
         const SectionTitle('Tên router'),
         GlassCard(
+          padding: const EdgeInsets.all(14),
           child: Row(children: [
-            Expanded(child: TextField(controller: _routerName, decoration: const InputDecoration(labelText: 'Tên hiển thị', isDense: true))),
+            Expanded(
+              child: SizedBox(
+                height: 42,
+                child: TextField(
+                  controller: _routerName,
+                  style: const TextStyle(fontSize: 13.5),
+                  decoration: InputDecoration(
+                    labelText: 'Tên hiển thị',
+                    labelStyle: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: const BorderSide(color: AppColors.rim, width: 0.75),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: const BorderSide(color: AppColors.rim, width: 0.75),
+                    ),
+                  ),
+                ),
+              ),
+            ),
             const SizedBox(width: 10),
-            FilledButton(onPressed: _saveRouterName, child: const Text('Lưu')),
+            SizedBox(height: 42, child: FilledButton(onPressed: _saveRouterName, child: const Text('Lưu'))),
           ]),
         ),
+
+        // 5. Ứng dụng & Cập nhật (In-App OTA + App Icon)
         const SectionTitle('Ứng dụng & Cập nhật'),
         GlassCard(
+          padding: const EdgeInsets.all(15),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(11),
+                child: Image.asset(
+                  'assets/images/app_icon.png',
+                  width: 38,
+                  height: 38,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => Container(
+                    width: 38,
+                    height: 38,
+                    color: AppColors.accent.withValues(alpha: 0.18),
+                    child: const Icon(Icons.router_rounded, color: AppColors.accent),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 11),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  const Text('Mi Router AX3000', style: TextStyle(fontWeight: FontWeight.w700)),
-                  Text('Phiên bản $_appVersion · Zero Ads', style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                  const Text('Mi Router AX3000', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5)),
+                  Text('v$_appVersion · Zero Ads', style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
                 ]),
               ),
               FilledButton.tonal(
+                style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
                 onPressed: (_checkingUpdate || _downloading) ? null : () => _checkAppUpdate(),
                 child: _checkingUpdate
-                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Text('Kiểm tra'),
+                    ? const SizedBox(width: 15, height: 15, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Text('Kiểm tra', style: TextStyle(fontSize: 12.5)),
               ),
             ]),
             if (rel != null) ...[
@@ -563,20 +716,104 @@ class _SystemScreenState extends State<SystemScreen> {
             ],
           ]),
         ),
+
+        // 6. Nút Khởi động lại phong cách Liquid Glass Destructive
         const SizedBox(height: 14),
-        SizedBox(
-          height: 50,
-          child: FilledButton.icon(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.bad),
-            onPressed: _reboot,
-            icon: const Icon(Icons.restart_alt_rounded),
-            label: const Text('Khởi động lại router'),
+        InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: _reboot,
+          child: Container(
+            height: 46,
+            decoration: BoxDecoration(
+              color: AppColors.bad.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: AppColors.bad.withValues(alpha: 0.42), width: 0.75),
+            ),
+            child: const Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.restart_alt_rounded, size: 19, color: AppColors.bad),
+                SizedBox(width: 8),
+                Text('Khởi động lại router', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.bad)),
+              ],
+            ),
           ),
         ),
         kDockSpacer,
       ]),
     );
   }
+}
+
+class _KvRow extends StatelessWidget {
+  const _KvRow({required this.label, required this.value});
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) => Row(children: [
+        SizedBox(width: 58, child: Text(label, style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary))),
+        Expanded(
+          child: Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.right,
+            style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w500, fontFeatures: [FontFeature.tabularFigures()]),
+          ),
+        ),
+      ]);
+}
+
+class _NetRow extends StatelessWidget {
+  const _NetRow({
+    required this.icon,
+    required this.iconColor,
+    required this.title,
+    required this.value,
+    required this.sub,
+    this.valueColor,
+  });
+
+  final IconData icon;
+  final Color iconColor;
+  final String title;
+  final String value;
+  final String sub;
+  final Color? valueColor;
+
+  @override
+  Widget build(BuildContext context) => Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Container(
+          width: 32,
+          height: 32,
+          decoration: BoxDecoration(shape: BoxShape.circle, color: iconColor.withValues(alpha: 0.14)),
+          child: Icon(icon, size: 16, color: iconColor),
+        ),
+        const SizedBox(width: 11),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Text(title, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.textSecondary)),
+              const Spacer(),
+              Text(
+                value,
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
+                  color: valueColor ?? AppColors.textPrimary,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ]),
+            const SizedBox(height: 2.5),
+            Text(
+              sub,
+              style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary, height: 1.35),
+            ),
+          ]),
+        ),
+      ]);
 }
 
 class _FilterModePill extends StatelessWidget {

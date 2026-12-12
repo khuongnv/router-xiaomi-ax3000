@@ -8,6 +8,7 @@ class DeviceActivityStore {
 
   static const _lastSeenKey = 'device_last_seen_v1';
   static const _hiddenKey = 'device_hidden_macs_v1';
+  static const _lastWhitelistKey = 'device_last_whitelist_mode_v1';
   static const _maxEntries = 500;
 
   static String _norm(String mac) => mac.trim().toUpperCase();
@@ -109,6 +110,24 @@ class DeviceActivityStore {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(_hiddenKey);
+    } catch (_) {}
+  }
+
+  /// Đọc chế độ lọc MAC gần nhất (mặc định `true` = Whitelist để tránh nhảy layout lúc đang tải).
+  Future<bool> loadLastWhitelistMode({bool defaultValue = true}) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getBool(_lastWhitelistKey) ?? defaultValue;
+    } catch (_) {
+      return defaultValue;
+    }
+  }
+
+  /// Lưu chế độ lọc MAC gần nhất sau khi đồng bộ thành công với router.
+  Future<void> saveLastWhitelistMode(bool isWhitelist) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_lastWhitelistKey, isWhitelist);
     } catch (_) {}
   }
 }

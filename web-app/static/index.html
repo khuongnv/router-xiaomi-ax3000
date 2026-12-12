@@ -136,7 +136,7 @@ async function loadDash(){
 const LAST_SEEN_KEY='mirouter_last_seen_v1';
 const HIDDEN_KEY='mirouter_hidden_macs_v1';
 let devAll=[],devTab='all',devSwitching=false,devHiddenCount=0;
-let devDiag={isAp:false,wfEnable:false,wfModel:0,activeRuleCount:0};
+let devDiag={isAp:false,wfEnable:true,wfModel:1,activeRuleCount:0};
 const normMac=m=>String(m||'').trim().toUpperCase();
 const isRandMac=m=>{const b=parseInt(normMac(m).slice(0,2),16);return !Number.isNaN(b)&&(b&2)!==0&&(b&1)===0};
 const extractMacs=arr=>new Set((Array.isArray(arr)?arr:[]).map(x=>typeof x==='string'?normMac(x):normMac(x?.mac)).filter(Boolean));
@@ -258,8 +258,7 @@ async function loadDev(){
     return (a.name||a.mac).localeCompare(b.name||b.mac);
   });
   devHiddenCount=hiddenCnt;
-  if(isWl&&devTab==='blocked')devTab='denied';
-  if(!isWl&&(devTab==='allowed'||devTab==='denied'))devTab='all';
+  if(devTab==='blocked')devTab='denied';
   renderDev();
 }
 function setDevTab(t){devTab=t;renderDev();}
@@ -274,14 +273,18 @@ function renderDev(){
   </div>`;
 
   const q=$('devQ').value.trim().toLowerCase();
-  const tabs=isWl
-    ?[['all','Tất cả',devAll.length],['online','Online',devAll.filter(x=>x.online).length],['allowed','Cho phép',devAll.filter(x=>x.whitelisted).length],['denied','Chưa phép',devAll.filter(x=>!x.whitelisted).length]]
-    :[['all','Tất cả',devAll.length],['online','Online',devAll.filter(x=>x.online).length],['blocked','Đang chặn',devAll.filter(x=>x.wifiBlocked||x.wanBlocked).length]];
+  const tabs=[
+    ['all','Tất cả',devAll.length],
+    ['online','Online',devAll.filter(x=>x.online).length],
+    ['allowed','Cho phép',devAll.filter(x=>x.allowed).length],
+    ['denied','Chưa phép',devAll.filter(x=>!x.allowed).length]
+  ];
   $('devTabs').innerHTML=tabs.map(([k,v,c])=>`<button class="${devTab==k?'on':''}" onclick="setDevTab('${k}')">${v} (${c})</button>`).join('');
 
   const cleanableCnt=devAll.filter(isCleanable).length;
-  $('devCleanBar').innerHTML=(cleanableCnt?`<button class="b g" title="Ẩn các thiết bị đã offline (không thuộc Whitelist/Blacklist)" onclick="cleanOfflineDevices()">🧹 Clean (${cleanableCnt})</button>`:'')
-    +(devHiddenCount?`<button class="b g" title="Khôi phục danh sách thiết bị lịch sử đã dọn" onclick="restoreHiddenDevices()">Hiện lại (${devHiddenCount})</button>`:'');
+  const showRescan=devTab==='denied'||devHiddenCount>0;
+  $('devCleanBar').innerHTML=(cleanableCnt?`<button class="b g" title="Ẩn các thiết bị đã offline (không thuộc Whitelist/Blacklist)" onclick="cleanOfflineDevices()">Dọn offline (${cleanableCnt})</button>`:'')
+    +(showRescan?`<button class="b g" title="Khôi phục danh sách đã ẩn và quét lại toàn bộ thiết bị từ router" onclick="rescanDevicesFromRouter()">↻ Rescan${devHiddenCount?` (+${devHiddenCount})`:''}</button>`:'');
 
   const warns=[];
   if(!devDiag.wfEnable)warns.push('<b>Wi-Fi MAC Filter đang tắt:</b> Khi gạt chặn hoặc chuyển sang Whitelist, hệ thống sẽ tự động bật bộ lọc Wi-Fi.');
@@ -291,15 +294,15 @@ function renderDev(){
   const list=devAll.filter(x=>{
     if(devTab==='all')return true;
     if(devTab==='online')return x.online;
-    if(devTab==='allowed')return x.whitelisted;
-    if(devTab==='denied')return !x.whitelisted;
-    return x.wifiBlocked||x.wanBlocked;
+    if(devTab==='allowed')return x.allowed;
+    if(devTab==='denied')return !x.allowed;
+    return true;
   }).filter(x=>!q||[x.name,x.oname,x.mac,...(x.ip||[]).map(i=>i.ip)].join(' ').toLowerCase().includes(q));
 
   const missingOnline=isWl?devAll.filter(x=>x.online&&!x.whitelisted):[];
   const bulk=isWl&&missingOnline.length
     ?`<tr><td colspan="6"><button class="b" onclick="syncOnlineToWhitelist()">+ Thêm ${missingOnline.length} máy đang online vào Whitelist</button></td></tr>`
-    :(!isWl&&devTab==='blocked'&&list.length?`<tr><td colspan="6"><button class="b" onclick="unblockAll()">Bỏ chặn tất cả (${list.length})</button></td></tr>`:'');
+    :(!isWl&&devTab==='denied'&&list.length?`<tr><td colspan="6"><button class="b" onclick="unblockAll()">Bỏ chặn tất cả (${list.length})</button></td></tr>`:'');
 
   $('devTbl').innerHTML=bulk+'<tr><th>Tên</th><th>IP / MAC</th><th>Kết nối</th><th>Dùng gần nhất</th><th>Trạng thái</th><th>Cho phép Wi-Fi</th></tr>'
    +(list.length?'':`<tr><td colspan="6" style="color:var(--mut)">Không có thiết bị</td></tr>`)
@@ -438,10 +441,10 @@ function cleanOfflineDevices(){
   toast(`✓ Đã dọn gọn ${list.length} thiết bị offline`);
   loadDev();
 }
-function restoreHiddenDevices(){
+async function rescanDevicesFromRouter(){
   saveHiddenMacs(new Set());
-  toast('✓ Đã khôi phục danh sách thiết bị đã ẩn');
-  loadDev();
+  await loadDev();
+  toast('✓ Đã quét lại toàn bộ danh sách thiết bị từ router');
 }
 async function rename(mac,old){const name=prompt('Tên mới',old);if(!name)return;res(await api('xqnetwork/edit_device',{mac:normMac(mac),name},true));loadDev();}
 

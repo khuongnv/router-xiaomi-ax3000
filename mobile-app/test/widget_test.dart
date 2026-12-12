@@ -5,8 +5,10 @@ import 'package:mirouter/core/theme/app_theme.dart';
 import 'package:mirouter/core/utils/formatters.dart';
 import 'package:mirouter/data/router/device_block_service.dart';
 import 'package:mirouter/data/router/router_api.dart';
+import 'package:mirouter/data/storage/device_activity_store.dart';
 import 'package:mirouter/data/update/update_service.dart';
 import 'package:mirouter/ui/widgets/glass_stat_filter_bar.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   group('RouterApi.normalizeHost', () {
@@ -241,6 +243,20 @@ void main() {
       await tester.tap(find.text('Chưa phép'));
       await tester.pumpAndSettle();
       expect(selected, 'denied');
+    });
+  });
+
+  group('DeviceActivityStore', () {
+    test('defaults lastWhitelistMode to true and persists updates', () async {
+      SharedPreferences.setMockInitialValues({});
+      const store = DeviceActivityStore();
+      expect(await store.loadLastWhitelistMode(), isTrue);
+
+      await store.saveLastWhitelistMode(false);
+      expect(await store.loadLastWhitelistMode(), isFalse);
+
+      await store.saveLastWhitelistMode(true);
+      expect(await store.loadLastWhitelistMode(), isTrue);
     });
   });
 }

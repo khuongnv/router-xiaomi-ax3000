@@ -2,6 +2,8 @@
 
 | Ngày | Tệp Nhật Ký | Nhiệm Vụ | Agent Chủ Trì | Trạng Thái |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-12 | [2026-12-12_release_v1_2_1.md](./2026-12-12_release_v1_2_1.md) | Phát hành phiên bản Mi Router AX3000 v1.2.1 (Android) | qa-release-specialist | 🔄 Đang tiến hành |
+| 2026-12-12 | [`2026-12-12_unify_liquid_glass_ui_and_rescan.md`](./2026-12-12_unify_liquid_glass_ui_and_rescan.md) | Chuẩn hoá Tab Thiết bị (4 cột cố định + Rescan) & Đồng bộ Liquid Glass WiFi/Hệ thống | `flutter-ui-specialist` | ✅ Hoàn thành |
 | 2026-12-12 | [`2026-12-12_release_v1_2_0.md`](./2026-12-12_release_v1_2_0.md) | Phát hành phiên bản Mi Router AX3000 v1.2.0 (Android) | `qa-release-specialist` | ✅ Hoàn thành |
 | 2026-12-12 | [`2026-12-12_devices_ui_polish_and_filter_mode_in_system.md`](./2026-12-12_devices_ui_polish_and_filter_mode_in_system.md) | Chuyển Blacklist/Whitelist sang Hệ thống & Tối ưu UI Thiết bị Mobile | `flutter-ui-specialist` | ✅ Hoàn thành |
 | 2026-12-12 | [`2026-12-12_in_app_ota_apk_installer.md`](./2026-12-12_in_app_ota_apk_installer.md) | Nâng cấp tải & cài đặt APK trực tiếp trong ứng dụng (In-App OTA) | `qa-release-specialist` | ✅ Hoàn thành |
