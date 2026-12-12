@@ -1,0 +1,5 @@
+# Telegram Notification Configuration Template
+# Sao chép file này thành .inv và điền thông tin Bot Telegram thực tế của bạn
+# Lưu ý: file .inv đã nằm trong .gitignore và chỉ lưu ở local, KHÔNG đẩy lên Git
+TELEGRAM_BOT_TOKEN=YOUR_BOT_TOKEN_HERE
+TELEGRAM_CHANNEL_ID=YOUR_CHANNEL_ID_HERE

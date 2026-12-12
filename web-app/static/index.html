@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Mi Router AX3000 · Web Lab</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#000000">
+<link rel="icon" type="image/png" sizes="64x64" href="/favicon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<style>
+/* Liquid Glass tokens — đồng bộ với mobile-app/lib/core/theme (xem docs/rules/rule_ui_ux_liquid_glass.md) */
+:root{
+  --bg:#000;--glass:rgba(28,28,30,.78);--dock:rgba(22,22,24,.88);--rim:rgba(255,255,255,.14);
+  --fg:#f5f5f7;--mut:#8e8e93;--acc:#ff6900;--blue:#0a84ff;--ok:#34c759;--warn:#ff9f0a;--bad:#ff453a;
+  --r:20px;--spring:cubic-bezier(.34,1.56,.64,1)
+}
+*{box-sizing:border-box}
+body{margin:0;font:14px -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--fg);
+  background-image:radial-gradient(1200px 600px at 10% -10%,rgba(255,105,0,.10),transparent 60%),radial-gradient(900px 500px at 110% 10%,rgba(10,132,255,.08),transparent 60%);min-height:100vh}
+header{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:16px;padding:12px 20px;background:rgba(0,0,0,.6);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border-bottom:.75px solid var(--rim)}
+header h1{display:flex;align-items:center;gap:10px;font-size:17px;margin:0;font-weight:700;letter-spacing:-.2px}header h1 img{width:28px;height:28px;border-radius:7px;display:block}header h1 span{color:var(--acc)}
+nav{display:flex;gap:4px;flex-wrap:wrap}
+nav button{background:none;border:0;color:var(--mut);padding:7px 14px;cursor:pointer;font-size:13px;border-radius:999px;transition:all .35s var(--spring)}
+nav button:hover{color:var(--fg)}nav button.on{color:#fff;background:rgba(255,255,255,.12);box-shadow:inset 0 0 0 .75px var(--rim)}
+main{padding:20px;max-width:1200px;margin:auto}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px}
+.card{background:var(--glass);backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);border:.75px solid var(--rim);border-radius:var(--r);padding:16px 18px;
+  box-shadow:0 8px 32px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.06)}
+.card h3{margin:0 0 8px;font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.6px;font-weight:600}
+.big{font-size:24px;font-weight:700;letter-spacing:-.4px}.sub{color:var(--mut);font-size:12px;margin-top:4px;line-height:1.5}
+.tbl{background:var(--glass);border:.75px solid var(--rim);border-radius:var(--r);overflow:hidden}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px 14px;border-bottom:.5px solid rgba(255,255,255,.06)}
+th{color:var(--mut);font-weight:600;font-size:12px}tr:last-child td{border-bottom:0}
+button.b{background:var(--acc);color:#fff;border:0;padding:7px 14px;border-radius:999px;cursor:pointer;font-weight:600;font-size:13px;transition:transform .3s var(--spring)}
+button.b:active{transform:scale(.94)}button.g{background:rgba(255,255,255,.12)}button.r{background:var(--bad)}
+input,select{background:rgba(0,0,0,.5);color:var(--fg);border:.75px solid var(--rim);border-radius:12px;padding:8px 10px;width:100%;font:inherit}
+input:focus,select:focus{outline:none;border-color:var(--acc)}
+label{display:block;margin:10px 0 4px;color:var(--mut);font-size:12px}.row{display:flex;gap:8px;align-items:center}
+.tag{padding:2px 9px;border-radius:999px;font-size:11px;font-weight:600}.on1{background:rgba(52,199,89,.16);color:var(--ok)}.off1{background:rgba(255,69,58,.16);color:var(--bad)}
+pre{background:#0d0d0e;border:.5px solid #2c2c2e;padding:14px;border-radius:14px;overflow:auto;max-height:520px;font:12px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+#toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(120px);background:var(--dock);backdrop-filter:blur(20px);border:.75px solid var(--rim);padding:10px 18px;border-radius:999px;transition:transform .45s var(--spring)}
+#toast.show{transform:translateX(-50%) translateY(0)}
+.sec{display:none}.sec.on{display:block}h2{font-size:15px;margin:24px 0 10px;font-weight:700}
+small{color:var(--mut)}a{color:var(--acc)}
+</style>
+</head>
+<body>
+<header><h1><img src="/icon-192.png" alt="Mi Router AX3000">Mi Router <span>AX3000</span></h1><nav id="nav"></nav><span id="st" style="margin-left:auto;color:var(--mut);font-size:12px"></span></header>
+<main>
+<section class="sec" id="dash"><div class="grid" id="dashGrid"></div><h2>Top băng thông</h2><div class="tbl"><table id="topTbl"></table></div></section>
+<section class="sec" id="dev">
+  <div class="row" style="margin-bottom:12px"><nav id="devTabs" style="flex:1"></nav>
+  <input id="devQ" placeholder="🔍 Tìm theo tên, IP, MAC..." style="max-width:280px" oninput="renderDev()"><button class="b g" onclick="loadDev()">↻</button></div>
+  <div class="tbl"><table id="devTbl"></table></div>
+</section>
+<section class="sec" id="wifi"><div class="grid" id="wifiGrid" style="grid-template-columns:repeat(auto-fill,minmax(340px,1fr))"></div></section>
+<section class="sec" id="net"><div class="grid" id="netGrid"></div></section>
+<section class="sec" id="sys"><div class="grid" id="sysGrid"></div></section>
+<section class="sec" id="raw"><h2>API console</h2>
+  <div class="row"><select id="rm" style="width:90px"><option>GET</option><option>POST</option></select>
+  <input id="re" placeholder="misystem/status"><input id="rb" placeholder="a=1&b=2 (query / form)"><button class="b" onclick="raw()">Gửi</button></div>
+  <p class="sub">⚠️ POST tới các API ghi (set_*, reboot...) sẽ thay đổi cấu hình router thật.</p>
+  <pre id="ro"></pre>
+</section>
+</main>
+<div id="toast"></div>
+<script>
+const T={dash:"Tổng quan",dev:"Thiết bị",wifi:"WiFi",net:"Mạng",sys:"Hệ thống",raw:"API"};
+const $=id=>document.getElementById(id);
+// Escape mọi dữ liệu từ router trước khi chèn vào innerHTML (tên thiết bị do client tự khai báo -> nguy cơ XSS)
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+$('nav').innerHTML=Object.entries(T).map(([k,v])=>`<button data-k="${k}" onclick="go('${k}')">${v}</button>`).join('');
+
+async function api(ep,params,post){
+  const q=params?new URLSearchParams(params).toString():'';
+  try{
+    const r=post?await fetch('/api/'+ep,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:q})
+                :await fetch('/api/'+ep+(q?'?'+q:''));
+    return await r.json();
+  }catch(e){return {code:-1,msg:String(e)}}
+}
+let toastT;
+const toast=m=>{const t=$('toast');t.textContent=m;t.classList.add('show');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('show'),2500)};
+const res=r=>toast(r.code===0?'✓ Thành công':'✗ '+JSON.stringify(r).slice(0,120));
+const sp=b=>{b=+b||0;return b>1048576?(b/1048576).toFixed(1)+' MB/s':b>1024?(b/1024).toFixed(0)+' KB/s':b+' B/s'};
+const sz=b=>{b=+b||0;return b>1073741824?(b/1073741824).toFixed(2)+' GB':(b/1048576).toFixed(1)+' MB'};
+const dur=s=>{s=+s||0;const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return (d?d+'d ':'')+h+'h '+m+'m'};
+const card=(t,v,s='')=>`<div class="card"><h3>${esc(t)}</h3><div class="big">${esc(v)}</div><div class="sub">${s}</div></div>`;
+
+let timer;
+function go(k){
+  document.querySelectorAll('.sec').forEach(e=>e.classList.toggle('on',e.id==k));
+  document.querySelectorAll('#nav button').forEach(e=>e.classList.toggle('on',e.dataset.k==k));
+  clearInterval(timer);({dash:loadDash,dev:loadDev,wifi:loadWifi,net:loadNet,sys:loadSys}[k]||(()=>0))();
+  if(k=='dash')timer=setInterval(loadDash,3000);
+}
+
+// ---------- Tổng quan ----------
+async function loadDash(){
+  const [s,w,n]=await Promise.all([api('misystem/status'),api('xqnetwork/wan_statistics'),api('misystem/newstatus')]);
+  if(s.code===-1){$('st').textContent='⚠️ '+s.msg;return}
+  const ws=w.statistics||{};$('st').textContent='● Online · '+(n.hardware?.platform||'')+' fw '+(n.hardware?.version||'');
+  $('dashGrid').innerHTML=card('Download',sp(ws.downspeed),'max '+sp(ws.maxdownloadspeed))+card('Upload',sp(ws.upspeed),'max '+sp(ws.maxuploadspeed))
+   +card('Tổng tải xuống',sz(ws.download),'tải lên '+sz(ws.upload))+card('Thiết bị online',n.count??(s.dev||[]).length)
+   +(s.cpu?card('CPU',(s.cpu.load*100||0).toFixed(0)+'%',esc(s.cpu.core+' core · '+s.cpu.hz)):'')
+   +(s.mem?card('RAM',((s.mem.usage||0)*100).toFixed(0)+'%',esc(s.mem.total)):'')+(s.upTime?card('Uptime',dur(s.upTime)):'');
+  const d=(s.dev||[]).sort((a,b)=>b.downspeed-a.downspeed);
+  $('topTbl').innerHTML='<tr><th>Thiết bị</th><th>↓</th><th>↑</th><th>Tổng ↓</th><th>Online</th></tr>'
+   +d.map(x=>`<tr><td>${esc(x.devname)}<br><small>${esc(x.mac)}</small></td><td>${sp(x.downspeed)}</td><td>${sp(x.upspeed)}</td><td>${sz(x.download)}</td><td>${dur(x.online)}</td></tr>`).join('');
+}
+
+// ---------- Thiết bị ----------
+let devAll=[],devTab='all';
+async function loadDev(){
+  const [d,f,w]=await Promise.all([api('misystem/devicelist'),api('xqnetwork/wifi_macfilter_info'),api('xqnetwork/wifi_connect_devices')]);
+  const sig={};(w.list||[]).forEach(x=>sig[x.mac]=x);
+  const all=[...(d.list||[])];
+  (f.flist||[]).forEach(x=>{if(!all.find(a=>a.mac==x.mac))all.push({mac:x.mac,name:x.name||x.origin_name,online:0,authority:x.authority||{},ip:[]})});
+  all.forEach(x=>{x.sig=sig[x.mac];x.blocked=x.authority?.wan===0});devAll=all;renderDev();
+}
+function setDevTab(t){devTab=t;renderDev();}
+function renderDev(){
+  const q=$('devQ').value.trim().toLowerCase();
+  const cnt={all:devAll.length,online:devAll.filter(x=>x.online).length,blocked:devAll.filter(x=>x.blocked).length};
+  $('devTabs').innerHTML=[['all','Tất cả'],['online','Đang online'],['blocked','🚫 Đang chặn']]
+    .map(([k,v])=>`<button class="${devTab==k?'on':''}" onclick="setDevTab('${k}')">${v} (${cnt[k]})</button>`).join('');
+  const list=devAll.filter(x=>devTab=='all'||(devTab=='online'?x.online:x.blocked))
+    .filter(x=>!q||[x.name,x.oname,x.mac,...(x.ip||[]).map(i=>i.ip)].join(' ').toLowerCase().includes(q));
+  const bulk=devTab=='blocked'&&list.length?`<tr><td colspan="5"><button class="b" onclick="unblockAll()">Bỏ chặn tất cả (${list.length})</button></td></tr>`:'';
+  $('devTbl').innerHTML=bulk+'<tr><th>Tên</th><th>IP / MAC</th><th>Kết nối</th><th>Internet</th><th></th></tr>'
+   +(list.length?'':`<tr><td colspan="5" style="color:var(--mut)">Không có thiết bị</td></tr>`)
+   +list.map(x=>{const wan=!x.blocked,s=x.sig;
+    const conn=s?(s.wifiIndex==1?'2.4G':s.wifiIndex==2?'5G':'')+' · '+esc(s.signal)+'%':(x.type==0?'LAN':'');
+    return `<tr><td>${esc(x.name||x.oname||'-')}</td><td>${esc((x.ip||[]).map(i=>i.ip).join(', ')||'-')}<br><small>${esc(x.mac)}</small></td>
+    <td>${x.online?'<span class="tag on1">online</span>':'<span class="tag off1">offline</span>'} ${conn}</td>
+    <td>${wan?'<span class="tag on1">cho phép</span>':'<span class="tag off1">chặn</span>'}</td>
+    <td class="row"><button class="b ${wan?'r':''}" data-mac="${esc(x.mac)}" data-wan="${wan?0:1}" onclick="block(this.dataset.mac,+this.dataset.wan)">${wan?'Chặn':'Bỏ chặn'}</button>
+    <button class="b g" data-mac="${esc(x.mac)}" data-name="${esc(x.name||'')}" onclick="rename(this.dataset.mac,this.dataset.name)">Đổi tên</button></td></tr>`}).join('');
+}
+async function unblockAll(){
+  const l=devAll.filter(x=>x.blocked);if(!confirm(`Bỏ chặn ${l.length} thiết bị?`))return;
+  for(const x of l)await api('xqsystem/set_mac_filter',{mac:x.mac,wan:1},true);toast('✓ Đã bỏ chặn');loadDev();
+}
+async function block(mac,wan){if(!confirm((wan?'Bỏ chặn ':'Chặn internet ')+mac+'?'))return;res(await api('xqsystem/set_mac_filter',{mac,wan},true));loadDev();}
+async function rename(mac,old){const name=prompt('Tên mới',old);if(!name)return;res(await api('xqnetwork/edit_device',{mac,name},true));loadDev();}
+
+// ---------- WiFi ----------
+async function loadWifi(){
+  const w=await api('xqnetwork/wifi_detail_all');
+  $('wifiGrid').innerHTML=(w.info||[]).map(x=>{const idx=x.ifname=='wl1'?1:2;const band=idx==1?'2.4 GHz':'5 GHz';const on=x.status=='1';
+  return `<div class="card"><h3>${band} · ${esc(x.ifname)} <span class="tag ${on?'on1':'off1'}">${on?'bật':'tắt'}</span></h3>
+  <form onsubmit="saveWifi(event,${idx})"><label>SSID</label><input name="ssid" value="${esc(x.ssid)}"><label>Mật khẩu</label><input name="pwd" value="${esc(x.password)}">
+  <label>Bảo mật</label><select name="encryption">${['psk2','mixed-psk','psk2+ccmp','none'].map(e=>`<option ${e==x.encryption?'selected':''}>${e}</option>`).join('')}</select>
+  <label>Kênh (0 = tự động, hiện tại ${esc(x.channelInfo?.channel)})</label><input name="channel" value="${esc(x.channel)}">
+  <label>Băng thông</label><select name="bandwidth"><option value="0">auto</option>${(x.channelInfo?.bandList||[]).map(b=>`<option ${b==x.bandwidth?'selected':''}>${esc(b)}</option>`).join('')}</select>
+  <label>Công suất phát</label><select name="txpwr">${['min','mid','max'].map(e=>`<option ${e==x.txpwr?'selected':''}>${e}</option>`).join('')}</select>
+  <label><input type="checkbox" name="hidden" style="width:auto" ${x.hidden==1?'checked':''}> Ẩn SSID</label>
+  <div class="row" style="margin-top:14px"><button class="b">Lưu</button><button type="button" class="b ${on?'r':''}" onclick="toggleWifi(${idx},${on?0:1})">${on?'Tắt WiFi':'Bật WiFi'}</button></div></form></div>`}).join('')
+  +`<div class="card"><h3>Ghi chú</h3><div class="sub">Đổi WiFi sẽ làm các thiết bị mất kết nối vài giây (kể cả máy này nếu đang dùng WiFi).<br><br>Band steering (gộp SSID): ${w.bsd?'bật':'tắt'}</div></div>`;
+}
+async function saveWifi(e,idx){e.preventDefault();if(!confirm('Áp dụng cấu hình WiFi? Kết nối sẽ bị ngắt tạm thời.'))return;
+  const f=Object.fromEntries(new FormData(e.target));f.hidden=f.hidden?1:0;f.wifiIndex=idx;f.on=1;res(await api('xqnetwork/set_wifi',f,true));}
+async function toggleWifi(idx,on){if(!confirm((on?'Bật':'Tắt')+' WiFi?'))return;res(await api('xqnetwork/set_wifi',{wifiIndex:idx,on},true));setTimeout(loadWifi,3000);}
+
+// ---------- Mạng ----------
+async function loadNet(){
+  const [w,l,d,p,pf,dmz,ddns,q]=await Promise.all(['xqnetwork/wan_info','xqnetwork/lan_info','xqnetwork/lan_dhcp','xqnetwork/pppoe_status','xqnetwork/portforward','xqnetwork/dmz','xqnetwork/ddns','misystem/qos_info'].map(e=>api(e)));
+  const wi=w.info||{},li=l.info||{},di=d.info||{};
+  $('netGrid').innerHTML=card('WAN',p.ip?.address||'-',esc(`${wi.details?.wanType} · GW ${wi.gateWay||p.gw}`)+'<br>'+esc('DNS '+(p.dns||[]).join(', '))+'<br>'+esc('MAC '+wi.mac))
+   +card('LAN',(li.ipv4||[])[0]?.ip||'-',esc('MAC '+li.mac)+'<br>Uptime '+dur(li.uptime||0))
+   +card('DHCP',di.ignore=='0'?'Bật':'Tắt',esc(`Từ .${di.start}, ${di.limit} địa chỉ, lease ${di.leasetime}`))
+   +card('QoS',q.status?.on?'Bật':'Tắt',esc('Mode '+q.status?.mode))+card('Port forward',(pf.list||[]).length+' rule',pf.status?'Bật':'Tắt')
+   +card('DMZ',dmz.status?'Bật':'Tắt',esc(dmz.lanip))+card('DDNS',ddns.on?'Bật':'Tắt',(ddns.list||[]).length+' cấu hình');
+}
+
+// ---------- Hệ thống ----------
+async function loadSys(){
+  const [n,u,t,rn]=await Promise.all([api('misystem/newstatus'),api('xqsystem/check_rom_update'),api('misystem/sys_time'),api('misystem/router_name')]);
+  const h=n.hardware||{},tm=t.time||{};
+  const newVer=(u.downloadUrl||'').match(/_([\d.]+)\.bin/)?.[1]||'?';
+  $('sysGrid').innerHTML=card('Model',h.platform,esc('SN '+h.sn)+'<br>'+esc('MAC '+h.mac))
+   +card('Firmware',h.version,u.needUpdate?`Có bản mới: <a href="${esc(u.changelogUrl)}" target="_blank" rel="noopener">${esc(newVer)}</a>`:'Mới nhất')
+   +card('Giờ router',`${tm.hour}:${String(tm.min).padStart(2,'0')}`,esc(`${tm.day}/${tm.month}/${tm.year} · ${tm.timezone}`))
+   +`<div class="card"><h3>Tên router</h3><input id="rname" value="${esc(rn.name)}"><button class="b" style="margin-top:10px" onclick="setName()">Lưu</button></div>`
+   +`<div class="card"><h3>Nguồn</h3><div class="row"><button class="b r" onclick="reboot()">Khởi động lại</button></div></div>`;
+}
+async function setName(){res(await api('misystem/set_router_name',{name:$('rname').value,locale:'Gia đình'},true));}
+async function reboot(){if(!confirm('Khởi động lại router? Mạng sẽ mất ~1-2 phút.'))return;res(await api('xqsystem/reboot',{client:'web'}));}
+
+// ---------- API console ----------
+async function raw(){
+  const ep=$('re').value.trim(),b=$('rb').value.trim();const p=b?Object.fromEntries(new URLSearchParams(b)):null;
+  $('ro').textContent=JSON.stringify(await api(ep,p,$('rm').value=='POST'),null,2);
+}
+go('dash');
+</script>
+</body>
+</html>
