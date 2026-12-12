@@ -6,11 +6,12 @@ import '../../core/utils/formatters.dart';
 import '../../data/router/device_block_service.dart';
 import '../../data/router/router_api.dart';
 import '../widgets/feedback.dart';
-import '../widgets/glass_card.dart';
+import '../widgets/glass_stat_filter_bar.dart';
 
 class DevicesScreen extends StatefulWidget {
-  const DevicesScreen({super.key, required this.api});
+  const DevicesScreen({super.key, required this.api, this.onOpenSystem});
   final RouterApi api;
+  final VoidCallback? onOpenSystem;
 
   @override
   State<DevicesScreen> createState() => _DevicesScreenState();
@@ -18,6 +19,7 @@ class DevicesScreen extends StatefulWidget {
 
 class _DevicesScreenState extends State<DevicesScreen> {
   late final _service = DeviceBlockService(widget.api);
+  final _searchCtrl = TextEditingController();
   List<DeviceItem> _all = const [];
   RouterBlockDiagnostics _diag = const RouterBlockDiagnostics(
     isApMode: false,
@@ -29,7 +31,6 @@ class _DevicesScreenState extends State<DevicesScreen> {
   String _tab = 'all';
   String _query = '';
   bool _loading = true;
-  bool _switchingMode = false;
   int _hiddenCount = 0;
   final Set<String> _busyMacs = {};
 
@@ -37,6 +38,12 @@ class _DevicesScreenState extends State<DevicesScreen> {
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -60,65 +67,11 @@ class _DevicesScreenState extends State<DevicesScreen> {
     }
   }
 
-  Future<void> _switchMode(bool toWhitelist) async {
-    if (_switchingMode) return;
-    if (toWhitelist && _diag.isWhitelistMode) return;
-    if (!toWhitelist && !_diag.isWhitelistMode && _diag.wifiFilterEnabled) return;
-
-    if (!toWhitelist) {
-      if (!await confirmAction(
-        context,
-        'Chuyển về chế độ Blacklist? Mọi thiết bị sẽ được kết nối Wi-Fi trừ các máy nằm trong danh sách chặn.',
-        ok: 'Chuyển Blacklist',
-      )) {
-        return;
-      }
-      setState(() => _switchingMode = true);
-      try {
-        final r = await _service.switchToBlacklist();
-        if (mounted) showResult(context, r);
-        await Future<void>.delayed(const Duration(milliseconds: 1200));
-        await _load();
-      } catch (e) {
-        if (mounted) showMessage(context, errorText(e));
-      } finally {
-        if (mounted) setState(() => _switchingMode = false);
-      }
-      return;
-    }
-
-    final onlineList = _all.where((d) => d.online).toList();
-    final preview = onlineList.take(8).map((d) => '• ${d.displayName}${d.isRandomizedMac ? ' (MAC ngẫu nhiên)' : ''}').join('\n');
-    final more = onlineList.length > 8 ? '\n... và ${onlineList.length - 8} thiết bị khác' : '';
-    final ok = await confirmAction(
-      context,
-      'Chuyển sang chế độ Whitelist (Chỉ cho phép danh sách)?\n\n'
-      'Hệ thống sẽ tự động đưa toàn bộ ${onlineList.length} thiết bị đang online vào Whitelist trước khi bật để không làm gián đoạn mạng:\n'
-      '${preview.isNotEmpty ? '$preview$more' : '(sử dụng danh sách Whitelist hiện có)'}',
-      ok: 'Bật Whitelist',
-    );
-    if (!ok || !mounted) return;
-
-    setState(() => _switchingMode = true);
-    try {
-      final res = await _service.switchToWhitelist(_all);
-      if (mounted) showMessage(context, res.message);
-      if (res.ok) {
-        await Future<void>.delayed(const Duration(milliseconds: 1500));
-        await _load();
-      }
-    } catch (e) {
-      if (mounted) showMessage(context, errorText(e));
-    } finally {
-      if (mounted) setState(() => _switchingMode = false);
-    }
-  }
-
   Future<void> _syncOnlineToWhitelist() async {
     final missing = _all.where((d) => d.online && !d.whitelisted).toList();
     if (missing.isEmpty) return;
     if (!await confirmAction(context, 'Thêm ${missing.length} thiết bị đang online vào Whitelist?', ok: 'Thêm')) return;
-    setState(() => _switchingMode = true);
+    setState(() => _loading = true);
     try {
       final added = await _service.syncOnlineToWhitelist(_all);
       if (mounted) showMessage(context, '✓ Đã thêm $added thiết bị vào Whitelist');
@@ -126,7 +79,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
     } catch (e) {
       if (mounted) showMessage(context, errorText(e));
     } finally {
-      if (mounted) setState(() => _switchingMode = false);
+      if (mounted) setState(() => _loading = false);
     }
   }
 
@@ -135,7 +88,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
     final isWl = _diag.isWhitelistMode;
 
     if (isWl && !allow && _diag.activeRuleCount <= 1) {
-      showMessage(context, '⚠️ Không thể gỡ thiết bị cuối cùng trong Whitelist. Hãy chuyển sang Blacklist trước.');
+      showMessage(context, '⚠️ Không thể gỡ thiết bị cuối cùng trong Whitelist. Hãy đổi chế độ trong tab Hệ thống.');
       return;
     }
 
@@ -212,6 +165,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
 
   Future<void> _unblockAll() async {
     final blocked = _all.where((x) => x.isBlocked).toList();
+    if (blocked.isEmpty) return;
     if (!await confirmAction(context, 'Bỏ chặn tất cả ${blocked.length} thiết bị?', ok: 'Bỏ chặn')) return;
     try {
       await _service.unblockAll(blocked);
@@ -222,46 +176,156 @@ class _DevicesScreenState extends State<DevicesScreen> {
     }
   }
 
+  void _showWarningsDialog(List<String> warnings) => showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Lưu ý bộ lọc Wi-Fi'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final w in warnings)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text('• $w', style: const TextStyle(fontSize: 13, height: 1.4)),
+                ),
+            ],
+          ),
+          actions: [
+            if (widget.onOpenSystem != null)
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  widget.onOpenSystem?.call();
+                },
+                child: const Text('Mở Hệ thống'),
+              ),
+            FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('Đã hiểu')),
+          ],
+        ),
+      );
+
   void _showRandomMacHelp(DeviceItem device) => showDialog<void>(
         context: context,
         builder: (ctx) => AlertDialog(
           title: const Text('Địa chỉ MAC ngẫu nhiên'),
           content: Text(
             'Thiết bị "${device.displayName}" (${device.mac}) đang bật tính năng Địa chỉ Wi-Fi riêng tư (Randomized MAC).\n\n'
-            'Khi bị chặn ở chế độ Blacklist, điện thoại có thể tự xoay sang MAC mới để kết nối lại. Hãy bật chế độ Whitelist hoặc tắt "Địa chỉ Wi-Fi riêng tư" trên thiết bị đó.',
+            'Khi bị chặn ở chế độ Blacklist, điện thoại có thể tự xoay sang MAC mới để kết nối lại. Hãy bật chế độ Whitelist trong tab Hệ thống hoặc tắt "Địa chỉ Wi-Fi riêng tư" trên thiết bị đó.',
           ),
           actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('Đã hiểu'))],
         ),
       );
 
+  void _showDeviceSheet(DeviceItem d, bool isWl) {
+    final allowed = d.isAllowedInMode(isWl);
+    final conn = d.wifiBand != null ? '${d.wifiBand} · ${d.signal ?? 0}%' : (d.isLan ? 'LAN' : 'Không rõ');
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF1C1C1E),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        side: BorderSide(color: AppColors.rim, width: 0.75),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(99)),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(children: [
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(d.displayName, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 2),
+                    Text(
+                      d.online ? 'Đang kết nối · $conn' : _lastUsedLabel(d),
+                      style: TextStyle(fontSize: 12.5, color: d.online ? AppColors.good : AppColors.textSecondary),
+                    ),
+                  ]),
+                ),
+                _MicroTag(
+                  label: allowed ? (isWl ? 'Trong Whitelist' : 'Cho phép') : (isWl ? 'Chưa cho phép' : 'Đang chặn'),
+                  color: allowed ? AppColors.good : AppColors.bad,
+                ),
+              ]),
+              const SizedBox(height: 14),
+              _InfoLine(label: 'Địa chỉ MAC', value: d.mac),
+              if (d.ips.isNotEmpty) _InfoLine(label: 'Địa chỉ IP', value: d.ips.join(', ')),
+              _InfoLine(label: 'Hoạt động', value: _lastUsedLabel(d)),
+              const SizedBox(height: 14),
+              Row(children: [
+                Expanded(
+                  child: FilledButton.tonalIcon(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _rename(d);
+                    },
+                    icon: const Icon(Icons.edit_rounded, size: 16),
+                    label: const Text('Đổi tên'),
+                  ),
+                ),
+                if (d.isRandomizedMac) ...[
+                  const SizedBox(width: 10),
+                  OutlinedButton.icon(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      _showRandomMacHelp(d);
+                    },
+                    icon: const Icon(Icons.info_outline_rounded, size: 16, color: AppColors.warn),
+                    label: const Text('MAC ngẫu nhiên', style: TextStyle(color: AppColors.warn)),
+                  ),
+                ],
+              ]),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   String _lastUsedLabel(DeviceItem d) {
     if (d.online) {
-      return d.sessionSeconds > 0 ? 'Đang dùng · phiên ${formatDuration(d.sessionSeconds)}' : 'Đang dùng';
+      return d.sessionSeconds > 0 ? 'Đang dùng · ${formatDuration(d.sessionSeconds)}' : 'Đang dùng';
     }
     if (d.lastSeenAt != null) {
-      final base = 'Dùng cuối: ${formatLastSeen(d.lastSeenAt)}';
+      final base = formatLastSeen(d.lastSeenAt);
       return d.sessionSeconds > 0 ? '$base · ${formatDuration(d.sessionSeconds)}' : base;
     }
     if (d.sessionSeconds > 0) {
-      return 'Phiên gần nhất: ${formatDuration(d.sessionSeconds)}';
+      return 'Phiên cuối ${formatDuration(d.sessionSeconds)}';
     }
-    return 'Dùng cuối: Chưa ghi nhận';
+    return 'Chưa ghi nhận';
   }
 
   @override
   Widget build(BuildContext context) {
     final isWl = _diag.isWhitelistMode;
-    final tabs = isWl
+    final onlineCount = _all.where((x) => x.online).length;
+    final blockedCount = _all.where((x) => x.isBlocked).length;
+    final allowedCount = _all.where((x) => x.whitelisted).length;
+    final deniedCount = _all.length - allowedCount;
+
+    final filterOptions = isWl
         ? [
-            ('all', 'Tất cả', _all.length),
-            ('online', 'Online', _all.where((x) => x.online).length),
-            ('allowed', '✅ Được phép', _all.where((x) => x.whitelisted).length),
-            ('denied', '🚫 Chưa phép', _all.where((x) => !x.whitelisted).length),
+            StatFilterOption(key: 'all', label: 'Tất cả', count: _all.length, accentColor: AppColors.accent),
+            StatFilterOption(key: 'online', label: 'Online', count: onlineCount, accentColor: AppColors.good),
+            StatFilterOption(key: 'allowed', label: 'Cho phép', count: allowedCount, accentColor: AppColors.blue),
+            StatFilterOption(key: 'denied', label: 'Chưa phép', count: deniedCount, accentColor: AppColors.bad),
           ]
         : [
-            ('all', 'Tất cả', _all.length),
-            ('online', 'Online', _all.where((x) => x.online).length),
-            ('blocked', '🚫 Đang chặn', _all.where((x) => x.isBlocked).length),
+            StatFilterOption(key: 'all', label: 'Tất cả', count: _all.length, accentColor: AppColors.accent),
+            StatFilterOption(key: 'online', label: 'Online', count: onlineCount, accentColor: AppColors.good),
+            StatFilterOption(key: 'blocked', label: 'Đang chặn', count: blockedCount, accentColor: AppColors.bad),
           ];
 
     final ql = _query.trim().toLowerCase();
@@ -283,223 +347,260 @@ class _DevicesScreenState extends State<DevicesScreen> {
         'Một số máy trong Whitelist đang bật MAC ngẫu nhiên — nên tắt trên máy đó để tránh đổi MAC.',
     ];
 
+    final modeColor = isWl ? AppColors.good : (blockedCount > 0 ? AppColors.bad : AppColors.textSecondary);
+    final modeText = isWl ? 'Whitelist · ${_diag.activeRuleCount} cho phép' : 'Blacklist · ${_diag.activeRuleCount} chặn';
+
     return Column(children: [
-      // Thanh chuyển đổi Blacklist <-> Whitelist (Liquid Glass Segmented Control)
+      // 1. Header Strip siêu gọn: trạng thái chế độ (chỉ đọc) + nút Dọn + Menu ⋯
       Padding(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
-        child: GlassCard(
-          margin: EdgeInsets.zero,
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              Expanded(
-                child: _ModeSegment(
-                  label: '🚫 Blacklist',
-                  selected: !isWl,
-                  activeColor: AppColors.bad,
-                  busy: _switchingMode,
-                  onTap: () => _switchMode(false),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _ModeSegment(
-                  label: '✅ Whitelist',
-                  selected: isWl,
-                  activeColor: AppColors.good,
-                  busy: _switchingMode,
-                  onTap: () => _switchMode(true),
-                ),
-              ),
-            ]),
-            const SizedBox(height: 6),
-            Text(
-              isWl
-                  ? 'Chỉ cho phép ${_diag.activeRuleCount} thiết bị trong danh sách — chặn mọi máy lạ & MAC ngẫu nhiên.'
-                  : 'Chặn theo danh sách (${_diag.activeRuleCount} thiết bị) — gạt tắt Toggle để ngắt Wi-Fi.',
-              style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
-            ),
-          ]),
-        ),
-      ),
-      Padding(
-        padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
-        child: TextField(
-          decoration: const InputDecoration(
-            prefixIcon: Icon(Icons.search_rounded),
-            hintText: 'Tìm tên, IP, MAC...',
-            isDense: true,
-          ),
-          onChanged: (v) => setState(() => _query = v),
-        ),
-      ),
-      SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
+        padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
         child: Row(children: [
-          for (final t in tabs)
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: ChoiceChip(
-                label: Text('${t.$2} (${t.$3})'),
-                selected: _tab == t.$1,
-                onSelected: (_) => setState(() => _tab = t.$1),
+          Flexible(
+            child: InkWell(
+              borderRadius: BorderRadius.circular(999),
+              onTap: widget.onOpenSystem,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: modeColor.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: modeColor.withValues(alpha: 0.32), width: 0.75),
+                ),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Container(width: 6, height: 6, decoration: BoxDecoration(shape: BoxShape.circle, color: modeColor)),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      modeText,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: modeColor),
+                    ),
+                  ),
+                  if (widget.onOpenSystem != null) ...[
+                    const SizedBox(width: 2),
+                    Icon(Icons.chevron_right_rounded, size: 15, color: modeColor.withValues(alpha: 0.85)),
+                  ],
+                ]),
               ),
             ),
+          ),
+          const SizedBox(width: 8),
+          if (cleanableCount > 0)
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(999),
+                onTap: _cleanOffline,
+                child: Container(
+                  height: 28,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  decoration: BoxDecoration(
+                    color: AppColors.glass,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: AppColors.rim, width: 0.75),
+                  ),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    const Icon(Icons.cleaning_services_rounded, size: 13, color: AppColors.textSecondary),
+                    const SizedBox(width: 5),
+                    Text('Dọn ($cleanableCount)', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+                  ]),
+                ),
+              ),
+            ),
+          PopupMenuButton<String>(
+            tooltip: 'Tuỳ chọn',
+            color: const Color(0xFF1C1C1E),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: const BorderSide(color: AppColors.rim, width: 0.75),
+            ),
+            onSelected: (action) {
+              switch (action) {
+                case 'sync_online':
+                  _syncOnlineToWhitelist();
+                case 'unblock_all':
+                  _unblockAll();
+                case 'restore_hidden':
+                  _restoreHidden();
+                case 'open_system':
+                  widget.onOpenSystem?.call();
+                case 'refresh':
+                  _load();
+              }
+            },
+            itemBuilder: (_) => [
+              if (isWl && missingOnline.isNotEmpty)
+                PopupMenuItem(
+                  value: 'sync_online',
+                  child: Row(children: [
+                    const Icon(Icons.add_circle_outline_rounded, size: 18, color: AppColors.good),
+                    const SizedBox(width: 10),
+                    Text('Thêm ${missingOnline.length} máy online vào Whitelist'),
+                  ]),
+                ),
+              if (!isWl && blockedCount > 0)
+                PopupMenuItem(
+                  value: 'unblock_all',
+                  child: Row(children: [
+                    const Icon(Icons.lock_open_rounded, size: 18, color: AppColors.accent),
+                    const SizedBox(width: 10),
+                    Text('Bỏ chặn tất cả ($blockedCount)'),
+                  ]),
+                ),
+              if (_hiddenCount > 0)
+                PopupMenuItem(
+                  value: 'restore_hidden',
+                  child: Row(children: [
+                    const Icon(Icons.visibility_rounded, size: 18, color: AppColors.textSecondary),
+                    const SizedBox(width: 10),
+                    Text('Hiện lại thiết bị đã ẩn ($_hiddenCount)'),
+                  ]),
+                ),
+              if (widget.onOpenSystem != null)
+                const PopupMenuItem(
+                  value: 'open_system',
+                  child: Row(children: [
+                    Icon(Icons.shield_outlined, size: 18, color: AppColors.blue),
+                    SizedBox(width: 10),
+                    Text('Đổi chế độ lọc (Hệ thống)'),
+                  ]),
+                ),
+              const PopupMenuItem(
+                value: 'refresh',
+                child: Row(children: [
+                  Icon(Icons.refresh_rounded, size: 18, color: AppColors.textSecondary),
+                  SizedBox(width: 10),
+                  Text('Làm mới danh sách'),
+                ]),
+              ),
+            ],
+            child: Container(
+              width: 28,
+              height: 28,
+              decoration: BoxDecoration(
+                color: AppColors.glass,
+                shape: BoxShape.circle,
+                border: Border.all(color: AppColors.rim, width: 0.75),
+              ),
+              child: const Icon(Icons.more_horiz_rounded, size: 17, color: AppColors.textPrimary),
+            ),
+          ),
         ]),
       ),
+
+      // 2. Ô tìm kiếm Liquid Glass mảnh
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+        child: SizedBox(
+          height: 40,
+          child: TextField(
+            controller: _searchCtrl,
+            style: const TextStyle(fontSize: 13.5),
+            decoration: InputDecoration(
+              filled: true,
+              fillColor: AppColors.glass,
+              hintText: 'Tìm tên, IP, MAC...',
+              hintStyle: const TextStyle(fontSize: 13.5, color: AppColors.textSecondary),
+              prefixIcon: const Icon(Icons.search_rounded, size: 18, color: AppColors.textSecondary),
+              prefixIconConstraints: const BoxConstraints(minWidth: 38, minHeight: 38),
+              suffixIcon: _query.isNotEmpty
+                  ? IconButton(
+                      padding: EdgeInsets.zero,
+                      icon: const Icon(Icons.cancel_rounded, size: 17, color: AppColors.textSecondary),
+                      onPressed: () {
+                        _searchCtrl.clear();
+                        setState(() => _query = '');
+                      },
+                    )
+                  : null,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: const BorderSide(color: AppColors.rim, width: 0.75),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: const BorderSide(color: AppColors.rim, width: 0.75),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: const BorderSide(color: AppColors.accent, width: 0.9),
+              ),
+            ),
+            onChanged: (v) => setState(() => _query = v),
+          ),
+        ),
+      ),
+
+      // 3. Thanh Thống kê kiêm Bộ lọc Liquid Glass (thay thế ChoiceChip)
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+        child: GlassStatFilterBar(
+          options: filterOptions,
+          selectedKey: _tab,
+          onSelected: (k) => setState(() => _tab = k),
+        ),
+      ),
+
+      // 4. Dòng cảnh báo gọn (chạm để xem chi tiết)
       if (warnings.isNotEmpty)
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
-          child: Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              color: AppColors.warn.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: AppColors.warn.withValues(alpha: 0.35), width: 0.75),
-            ),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              for (final w in warnings)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 1),
-                  child: Text('⚠️ $w', style: const TextStyle(fontSize: 11.5, color: Color(0xFFFFD699), height: 1.35)),
-                ),
-            ]),
-          ),
-        ),
-      if (cleanableCount > 0 || _hiddenCount > 0)
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
-          child: Row(children: [
-            if (cleanableCount > 0)
-              Expanded(
-                child: FilledButton.tonalIcon(
-                  onPressed: _cleanOffline,
-                  icon: const Icon(Icons.cleaning_services_rounded, size: 16),
-                  label: Text('Dọn offline ($cleanableCount)'),
-                ),
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () => _showWarningsDialog(warnings),
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+              decoration: BoxDecoration(
+                color: AppColors.warn.withValues(alpha: 0.10),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.warn.withValues(alpha: 0.30), width: 0.75),
               ),
-            if (cleanableCount > 0 && _hiddenCount > 0) const SizedBox(width: 8),
-            if (_hiddenCount > 0)
-              OutlinedButton(
-                onPressed: _restoreHidden,
-                child: Text('Hiện lại ($_hiddenCount)'),
-              ),
-          ]),
-        ),
-      if (isWl && missingOnline.isNotEmpty)
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-          child: SizedBox(
-            width: double.infinity,
-            child: FilledButton.tonal(
-              onPressed: _switchingMode ? null : _syncOnlineToWhitelist,
-              child: Text('+ Thêm ${missingOnline.length} máy đang online vào Whitelist'),
+              child: Row(children: [
+                const Icon(Icons.info_outline_rounded, size: 14, color: AppColors.warn),
+                const SizedBox(width: 7),
+                Expanded(
+                  child: Text(
+                    warnings.first,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 11.5, color: Color(0xFFFFD699)),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                const Text('Xem', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.warn)),
+              ]),
             ),
           ),
-        )
-      else if (!isWl && _tab == 'blocked' && list.isNotEmpty)
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-          child: SizedBox(
-            width: double.infinity,
-            child: FilledButton.tonal(onPressed: _unblockAll, child: Text('Bỏ chặn tất cả (${list.length})')),
-          ),
         ),
-      if (_loading || _switchingMode)
-        const Padding(padding: EdgeInsets.only(top: 6), child: LinearProgressIndicator(minHeight: 2)),
+
+      if (_loading) const LinearProgressIndicator(minHeight: 2),
+
+      // 5. Danh sách thiết bị
       Expanded(
         child: RefreshIndicator(
           onRefresh: _load,
           child: list.isEmpty
               ? ListView(
                   padding: const EdgeInsets.all(40),
-                  children: const [Center(child: Text('Không có thiết bị', style: TextStyle(color: AppColors.textSecondary)))],
+                  children: const [Center(child: Text('Không có thiết bị phù hợp', style: TextStyle(color: AppColors.textSecondary)))],
                 )
               : ListView.builder(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 110),
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 110),
                   itemCount: list.length,
                   itemBuilder: (_, i) {
                     final d = list[i];
-                    final allowed = d.isAllowedInMode(isWl);
-                    final busy = _busyMacs.contains(d.mac);
-                    final conn = d.wifiBand != null ? '${d.wifiBand} · ${d.signal ?? 0}%' : (d.isLan ? 'LAN' : '');
-                    final meta = [if (d.ips.isNotEmpty) d.ips.join(', '), d.mac, if (conn.isNotEmpty) conn].join(' · ');
-                    final statusColor = !allowed ? AppColors.bad : (d.online ? AppColors.good : AppColors.textSecondary);
-                    final stateTag = isWl
-                        ? (d.whitelisted ? ('Trong Whitelist', AppColors.good) : ('Chưa cho phép', AppColors.bad))
-                        : (d.wifiBlocked
-                            ? ('Đang chặn Wi-Fi', AppColors.bad)
-                            : d.wanBlocked
-                                ? ('Chặn WAN cũ', AppColors.warn)
-                                : null);
-
-                    return GlassCard(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    return _DeviceRowCard(
+                      device: d,
+                      isWhitelistMode: isWl,
+                      busy: _busyMacs.contains(d.mac),
+                      lastUsedText: _lastUsedLabel(d),
+                      onToggle: (v) => _toggleAccess(d, v),
+                      onTap: () => _showDeviceSheet(d, isWl),
                       onLongPress: () => _rename(d),
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Row(children: [
-                          Container(
-                            width: 40,
-                            height: 40,
-                            decoration: BoxDecoration(shape: BoxShape.circle, color: statusColor.withValues(alpha: 0.16)),
-                            child: Icon(!allowed ? Icons.block_rounded : Icons.devices_rounded, size: 20, color: statusColor),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                              Text(d.displayName, style: const TextStyle(fontWeight: FontWeight.w600), overflow: TextOverflow.ellipsis),
-                              const SizedBox(height: 2),
-                              Text(meta, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary, height: 1.35)),
-                              const SizedBox(height: 3),
-                              Row(children: [
-                                Icon(Icons.schedule_rounded, size: 13, color: d.online ? AppColors.good : AppColors.textSecondary),
-                                const SizedBox(width: 4),
-                                Expanded(
-                                  child: Text(
-                                    _lastUsedLabel(d),
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      color: d.online ? AppColors.good : AppColors.textSecondary,
-                                      fontWeight: d.online ? FontWeight.w600 : FontWeight.w400,
-                                    ),
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              ]),
-                            ]),
-                          ),
-                          const SizedBox(width: 8),
-                          SizedBox(
-                            width: 54,
-                            height: 32,
-                            child: Center(
-                              child: busy
-                                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                                  : CupertinoSwitch(
-                                      value: allowed,
-                                      activeTrackColor: AppColors.good,
-                                      inactiveTrackColor: AppColors.bad.withValues(alpha: 0.38),
-                                      onChanged: (v) => _toggleAccess(d, v),
-                                    ),
-                            ),
-                          ),
-                        ]),
-                        if (stateTag != null || d.isRandomizedMac || (!allowed && d.online))
-                          Padding(
-                            padding: const EdgeInsets.only(top: 8, left: 52),
-                            child: Wrap(spacing: 6, runSpacing: 6, children: [
-                              if (stateTag != null) _PillTag(label: stateTag.$1, color: stateTag.$2),
-                              if (!allowed && d.online) const _PillTag(label: 'Vẫn online', color: AppColors.bad),
-                              if (d.isRandomizedMac)
-                                GestureDetector(
-                                  onTap: () => _showRandomMacHelp(d),
-                                  child: const _PillTag(label: 'MAC ngẫu nhiên ⓘ', color: AppColors.warn),
-                                ),
-                            ]),
-                          ),
-                      ]),
+                      onRandomMacTap: () => _showRandomMacHelp(d),
                     );
                   },
                 ),
@@ -509,62 +610,230 @@ class _DevicesScreenState extends State<DevicesScreen> {
   }
 }
 
-class _ModeSegment extends StatelessWidget {
-  const _ModeSegment({
-    required this.label,
-    required this.selected,
-    required this.activeColor,
+class _DeviceRowCard extends StatelessWidget {
+  const _DeviceRowCard({
+    required this.device,
+    required this.isWhitelistMode,
     required this.busy,
+    required this.lastUsedText,
+    required this.onToggle,
     required this.onTap,
+    required this.onLongPress,
+    required this.onRandomMacTap,
   });
 
-  final String label;
-  final bool selected;
-  final Color activeColor;
+  final DeviceItem device;
+  final bool isWhitelistMode;
   final bool busy;
+  final String lastUsedText;
+  final ValueChanged<bool> onToggle;
   final VoidCallback onTap;
+  final VoidCallback onLongPress;
+  final VoidCallback onRandomMacTap;
 
   @override
-  Widget build(BuildContext context) => GestureDetector(
-        onTap: busy ? null : onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 260),
-          curve: Curves.easeOutBack,
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          decoration: BoxDecoration(
-            color: selected ? activeColor.withValues(alpha: 0.22) : Colors.black.withValues(alpha: 0.35),
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(
-              color: selected ? activeColor.withValues(alpha: 0.55) : AppColors.rim,
-              width: 0.75,
-            ),
+  Widget build(BuildContext context) {
+    final allowed = device.isAllowedInMode(isWhitelistMode);
+    final conn = device.wifiBand != null ? '${device.wifiBand} · ${device.signal ?? 0}%' : (device.isLan ? 'LAN' : '');
+    final techLine = device.ips.isNotEmpty ? '${device.ips.first} · ${device.mac}' : device.mac;
+    final avatarColor = !allowed ? AppColors.bad : (device.online ? AppColors.blue : AppColors.textSecondary);
+    final showWanOld = !isWhitelistMode && !device.wifiBlocked && device.wanBlocked;
+    final showStillOnline = !allowed && device.online;
+    final hasExtraTags = showStillOnline || showWanOld || device.isRandomizedMac;
+
+    final radius = BorderRadius.circular(18);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4.5),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: AppColors.glass,
+          borderRadius: radius,
+          border: Border.all(
+            color: !allowed ? AppColors.bad.withValues(alpha: 0.25) : AppColors.rim,
+            width: 0.75,
           ),
-          alignment: Alignment.center,
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w700,
-              color: selected ? activeColor : AppColors.textSecondary,
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            borderRadius: radius,
+            onTap: onTap,
+            onLongPress: onLongPress,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(children: [
+                    // Avatar 36dp + Online dot
+                    SizedBox(
+                      width: 36,
+                      height: 36,
+                      child: Stack(clipBehavior: Clip.none, children: [
+                        Container(
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(shape: BoxShape.circle, color: avatarColor.withValues(alpha: 0.16)),
+                          child: Icon(
+                            !allowed ? Icons.block_rounded : (device.isLan ? Icons.lan_rounded : Icons.devices_rounded),
+                            size: 18,
+                            color: avatarColor,
+                          ),
+                        ),
+                        if (device.online)
+                          Positioned(
+                            right: -1,
+                            bottom: -1,
+                            child: Container(
+                              width: 10,
+                              height: 10,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: AppColors.good,
+                                border: Border.all(color: const Color(0xFF1C1C1E), width: 1.8),
+                              ),
+                            ),
+                          ),
+                      ]),
+                    ),
+                    const SizedBox(width: 11),
+                    // 3 tầng thông tin gọn gàng
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Row(children: [
+                          Flexible(
+                            child: Text(
+                              device.displayName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                          if (conn.isNotEmpty) ...[
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.08),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                conn,
+                                style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: AppColors.textSecondary),
+                              ),
+                            ),
+                          ],
+                        ]),
+                        const SizedBox(height: 2),
+                        Text(
+                          techLine,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            color: AppColors.textSecondary,
+                            fontFeatures: [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                        const SizedBox(height: 2.5),
+                        Row(children: [
+                          Icon(
+                            Icons.schedule_rounded,
+                            size: 11.5,
+                            color: device.online ? AppColors.good : AppColors.textSecondary,
+                          ),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              lastUsedText,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: device.online ? AppColors.good : AppColors.textSecondary,
+                                fontWeight: device.online ? FontWeight.w600 : FontWeight.w400,
+                              ),
+                            ),
+                          ),
+                        ]),
+                      ]),
+                    ),
+                    const SizedBox(width: 6),
+                    // Toggle Switch tỷ lệ gọn 0.84 chuẩn iOS list row
+                    SizedBox(
+                      width: 48,
+                      height: 32,
+                      child: Center(
+                        child: busy
+                            ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                            : Transform.scale(
+                                scale: 0.84,
+                                child: CupertinoSwitch(
+                                  value: allowed,
+                                  activeTrackColor: AppColors.good,
+                                  inactiveTrackColor: AppColors.bad.withValues(alpha: 0.38),
+                                  onChanged: onToggle,
+                                ),
+                              ),
+                      ),
+                    ),
+                  ]),
+                  if (hasExtraTags)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 7, left: 47),
+                      child: Wrap(spacing: 6, runSpacing: 5, children: [
+                        if (showStillOnline) const _MicroTag(label: 'Vẫn online', color: AppColors.bad),
+                        if (showWanOld) const _MicroTag(label: 'Chặn WAN cũ', color: AppColors.warn),
+                        if (device.isRandomizedMac)
+                          GestureDetector(
+                            onTap: onRandomMacTap,
+                            child: const _MicroTag(label: 'MAC ngẫu nhiên ⓘ', color: AppColors.warn),
+                          ),
+                      ]),
+                    ),
+                ],
+              ),
             ),
           ),
         ),
-      );
+      ),
+    );
+  }
 }
 
-class _PillTag extends StatelessWidget {
-  const _PillTag({required this.label, required this.color});
+class _MicroTag extends StatelessWidget {
+  const _MicroTag({required this.label, required this.color});
   final String label;
   final Color color;
 
   @override
   Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
         decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.16),
+          color: color.withValues(alpha: 0.14),
           borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: color.withValues(alpha: 0.35), width: 0.5),
+          border: Border.all(color: color.withValues(alpha: 0.32), width: 0.5),
         ),
-        child: Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: color)),
+        child: Text(label, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: color)),
+      );
+}
+
+class _InfoLine extends StatelessWidget {
+  const _InfoLine({required this.label, required this.value});
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(children: [
+          SizedBox(width: 96, child: Text(label, style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary))),
+          Expanded(
+            child: Text(
+              value,
+              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, fontFeatures: [FontFeature.tabularFigures()]),
+            ),
+          ),
+        ]),
       );
 }

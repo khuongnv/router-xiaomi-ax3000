@@ -5,9 +5,10 @@ import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
 
 class GlassNavItem {
-  const GlassNavItem(this.icon, this.label);
+  const GlassNavItem(this.icon, this.label, {this.showBadge = false});
   final IconData icon;
   final String label;
+  final bool showBadge;
 }
 
 /// Dock điều hướng đáy nổi dạng viên thuốc, con trượt Capsule Pill chuyển động đàn hồi.
@@ -87,7 +88,26 @@ class _NavButton extends StatelessWidget {
         scale: selected ? 1.08 : 1,
         duration: const Duration(milliseconds: 400),
         curve: Curves.easeOutBack,
-        child: Icon(item.icon, color: color, size: 22),
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Icon(item.icon, color: color, size: 22),
+            if (item.showBadge)
+              Positioned(
+                right: -3,
+                top: -2,
+                child: Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: AppColors.bad,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.black, width: 1.2),
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
       const SizedBox(height: 2),
       Text(item.label, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: color)),

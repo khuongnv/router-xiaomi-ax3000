@@ -1,8 +1,12 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mirouter/core/theme/app_colors.dart';
+import 'package:mirouter/core/theme/app_theme.dart';
 import 'package:mirouter/core/utils/formatters.dart';
 import 'package:mirouter/data/router/device_block_service.dart';
 import 'package:mirouter/data/router/router_api.dart';
 import 'package:mirouter/data/update/update_service.dart';
+import 'package:mirouter/ui/widgets/glass_stat_filter_bar.dart';
 
 void main() {
   group('RouterApi.normalizeHost', () {
@@ -21,6 +25,19 @@ void main() {
       expect(UpdateService.isNewer('1.0.0', '1.0.0'), isFalse);
       expect(UpdateService.isNewer('1.0.0', '1.0.1'), isFalse);
       expect(UpdateService.isNewer('1.0.1+5', '1.0.0+1'), isTrue);
+    });
+
+    test('sanitizeVersionFileName produces safe APK filename', () {
+      expect(UpdateService.sanitizeVersionFileName('v1.2.0'), 'MiRouter-v1.2.0.apk');
+      expect(UpdateService.sanitizeVersionFileName('1.2.0-beta/..\\bad'), 'MiRouter-v1.2.0-beta.bad.apk');
+      expect(UpdateService.sanitizeVersionFileName(''), 'MiRouter-vlatest.apk');
+    });
+
+    test('DownloadProgress computes fraction and percent safely', () {
+      expect(const DownloadProgress(50, 100).fraction, 0.5);
+      expect(const DownloadProgress(50, 100).percent, 50);
+      expect(const DownloadProgress(10, 0).fraction, isNull);
+      expect(const DownloadProgress(10, 0).percent, isNull);
     });
   });
 
@@ -181,6 +198,49 @@ void main() {
 
       expect(snap.hiddenCount, 1);
       expect(snap.devices.map((d) => d.mac).toList(), ['11:11:11:11:11:11', '22:22:22:22:22:22']);
+    });
+  });
+
+  group('GlassStatFilterBar', () {
+    testWidgets('renders 4 Whitelist options on narrow 360dp screen without ChoiceChip or overflow', (tester) async {
+      String selected = 'all';
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildAppTheme(),
+          home: Scaffold(
+            body: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: StatefulBuilder(
+                builder: (ctx, setState) => GlassStatFilterBar(
+                  options: const [
+                    StatFilterOption(key: 'all', label: 'Tất cả', count: 39, accentColor: AppColors.accent),
+                    StatFilterOption(key: 'online', label: 'Online', count: 7, accentColor: AppColors.good),
+                    StatFilterOption(key: 'allowed', label: 'Cho phép', count: 7, accentColor: AppColors.blue),
+                    StatFilterOption(key: 'denied', label: 'Chưa phép', count: 32, accentColor: AppColors.bad),
+                  ],
+                  selectedKey: selected,
+                  onSelected: (k) => setState(() => selected = k),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.byType(ChoiceChip), findsNothing);
+      expect(find.text('39'), findsOneWidget);
+      expect(find.text('Tất cả'), findsOneWidget);
+      expect(find.text('Cho phép'), findsOneWidget);
+      expect(find.text('Chưa phép'), findsOneWidget);
+
+      await tester.tap(find.text('Chưa phép'));
+      await tester.pumpAndSettle();
+      expect(selected, 'denied');
     });
   });
 }

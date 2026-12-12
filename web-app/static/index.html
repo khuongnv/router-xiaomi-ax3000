@@ -265,21 +265,18 @@ async function loadDev(){
 function setDevTab(t){devTab=t;renderDev();}
 function renderDev(){
   const isWl=devDiag.wfEnable&&devDiag.wfModel===1;
-  const modeDesc=isWl
-    ?`Đang bật <b>Whitelist</b> (${devDiag.activeRuleCount} thiết bị được phép) — tự động chặn mọi máy lạ & MAC ngẫu nhiên mới.`
-    :`Đang ở chế độ <b>Blacklist</b> (${devDiag.activeRuleCount} thiết bị bị chặn) — gạt tắt Toggle để ngắt Wi-Fi thiết bị.`;
-  $('devModeBar').innerHTML=`<div class="mode-bar">
-    <div><div style="font-weight:700;font-size:13.5px;margin-bottom:2px">Chế độ lọc Wi-Fi</div><div class="sub" style="margin:0">${modeDesc}</div></div>
-    <div class="seg">
-      <button class="${!isWl?'on-bl':''}" ${devSwitching?'disabled':''} onclick="switchFilterMode(0)">🚫 Blacklist</button>
-      <button class="${isWl?'on-wl':''}" ${devSwitching?'disabled':''} onclick="switchFilterMode(1)">✅ Whitelist</button>
-    </div>
+  const modeBadge=isWl
+    ?`<span class="tag on1">● Whitelist · ${devDiag.activeRuleCount} cho phép</span>`
+    :`<span class="tag off1">● Blacklist · ${devDiag.activeRuleCount} đang chặn</span>`;
+  $('devModeBar').innerHTML=`<div class="mode-bar" style="padding:8px 14px">
+    <div class="row" style="gap:10px;flex-wrap:wrap">${modeBadge}<span class="sub" style="margin:0">${isWl?'Chỉ thiết bị trong danh sách mới kết nối được Wi-Fi':'Gạt tắt Toggle để ngắt Wi-Fi thiết bị'}</span></div>
+    <button class="b g" style="padding:5px 12px;font-size:12px" onclick="go('sys')">Đổi chế độ trong Hệ thống →</button>
   </div>`;
 
   const q=$('devQ').value.trim().toLowerCase();
   const tabs=isWl
-    ?[['all','Tất cả',devAll.length],['online','Đang online',devAll.filter(x=>x.online).length],['allowed','✅ Được phép',devAll.filter(x=>x.whitelisted).length],['denied','🚫 Chưa phép',devAll.filter(x=>!x.whitelisted).length]]
-    :[['all','Tất cả',devAll.length],['online','Đang online',devAll.filter(x=>x.online).length],['blocked','🚫 Đang chặn',devAll.filter(x=>x.wifiBlocked||x.wanBlocked).length]];
+    ?[['all','Tất cả',devAll.length],['online','Online',devAll.filter(x=>x.online).length],['allowed','Cho phép',devAll.filter(x=>x.whitelisted).length],['denied','Chưa phép',devAll.filter(x=>!x.whitelisted).length]]
+    :[['all','Tất cả',devAll.length],['online','Online',devAll.filter(x=>x.online).length],['blocked','Đang chặn',devAll.filter(x=>x.wifiBlocked||x.wanBlocked).length]];
   $('devTabs').innerHTML=tabs.map(([k,v,c])=>`<button class="${devTab==k?'on':''}" onclick="setDevTab('${k}')">${v} (${c})</button>`).join('');
 
   const cleanableCnt=devAll.filter(isCleanable).length;
@@ -339,31 +336,32 @@ async function switchFilterMode(targetModel){
   const curIsWl=devDiag.wfEnable&&devDiag.wfModel===1;
   if((targetModel===1&&curIsWl)||(targetModel===0&&!curIsWl&&devDiag.wfEnable))return;
   if(devSwitching)return;
+  const refreshActive=()=>document.getElementById('sys').classList.contains('on')?loadSys():loadDev();
   if(targetModel===0){
     if(!confirm('Chuyển về chế độ Blacklist? Mọi thiết bị sẽ được kết nối Wi-Fi trừ các máy trong danh sách chặn.'))return;
-    devSwitching=true;renderDev();
+    devSwitching=true;refreshActive();
     try{
       res(await api('xqnetwork/set_wifi_macfilter',{enable:1,model:0}));
-      setTimeout(loadDev,1200);
+      setTimeout(refreshActive,1200);
     }finally{devSwitching=false;}
     return;
   }
-  // Chuyển Blacklist -> Whitelist an toàn 3 bước: thêm toàn bộ máy đang online -> xác minh -> bật model=1
-  const onlineList=devAll.filter(x=>x.online);
-  const wlInfo=await api('xqnetwork/wifi_macfilter_info',{model:1});
+  // Chuyển Blacklist -> Whitelist an toàn 3 bước: lấy danh sách online tươi -> thêm -> xác minh -> bật model=1
+  const [dlRes,wlInfo]=await Promise.all([api('misystem/devicelist'),api('xqnetwork/wifi_macfilter_info',{model:1})]);
+  const onlineList=(dlRes.list||[]).filter(x=>x.online==1).map(x=>({mac:normMac(x.mac),name:x.name||x.oname||x.mac,randMac:isRandMac(x.mac)})).filter(x=>x.mac);
   const existingWl=extractMacs(wlInfo.macfilter);
   const toAdd=onlineList.filter(x=>!existingWl.has(x.mac));
   if(existingWl.size===0&&toAdd.length===0){
     toast('⚠️ Không có thiết bị nào đang online hoặc trong Whitelist — hủy để tránh khóa trắng mạng');
     return;
   }
-  const names=onlineList.map(x=>'• '+(x.name||x.oname||x.mac)+(x.randMac?' (MAC ngẫu nhiên)':'')).join('\n');
+  const names=onlineList.map(x=>'• '+x.name+(x.randMac?' (MAC ngẫu nhiên)':'')).join('\n');
   const msg=`Chuyển sang chế độ Whitelist (Chỉ cho phép danh sách)?\n\nHệ thống sẽ tự động thêm ${toAdd.length} thiết bị đang online vào Whitelist trước khi bật để không làm gián đoạn mạng:\n${names||'(dùng danh sách Whitelist có sẵn)'}`;
   if(!confirm(msg))return;
-  devSwitching=true;renderDev();
+  devSwitching=true;refreshActive();
   try{
     for(const x of toAdd){
-      await api('xqnetwork/edit_device',{mac:x.mac,model:1,option:0,name:x.name||x.oname||x.mac});
+      await api('xqnetwork/edit_device',{mac:x.mac,model:1,option:0,name:x.name});
     }
     const verify=await api('xqnetwork/wifi_macfilter_info',{model:1});
     if(extractMacs(verify.macfilter).size===0){
@@ -372,7 +370,7 @@ async function switchFilterMode(targetModel){
     }
     const r=await api('xqnetwork/set_wifi_macfilter',{enable:1,model:1});
     res(r);
-    setTimeout(loadDev,1500);
+    setTimeout(refreshActive,1500);
   }finally{devSwitching=false;}
 }
 
@@ -478,12 +476,35 @@ async function loadNet(){
 
 // ---------- Hệ thống ----------
 async function loadSys(){
-  const [n,u,t,rn]=await Promise.all([api('misystem/newstatus'),api('xqsystem/check_rom_update'),api('misystem/sys_time'),api('misystem/router_name')]);
+  const [n,u,t,rn,f]=await Promise.all([
+    api('misystem/newstatus'),
+    api('xqsystem/check_rom_update'),
+    api('misystem/sys_time'),
+    api('misystem/router_name'),
+    api('xqnetwork/wifi_macfilter_info')
+  ]);
+  const wfEnable=String(f.enable??0)==='1'||f.enable===true;
+  const wfModel=+(f.model??0)||0;
+  const wfMacs=extractMacs(f.macfilter);
+  devDiag={...devDiag,wfEnable,wfModel,activeRuleCount:wfMacs.size};
+  const isWl=wfEnable&&wfModel===1;
+  const modeDesc=isWl
+    ?`Đang bật <b>Whitelist</b> (${wfMacs.size} thiết bị được phép) — tự động chặn mọi máy lạ & MAC ngẫu nhiên mới.`
+    :`Đang ở chế độ <b>Blacklist</b> (${wfMacs.size} thiết bị bị chặn) — quản lý gạt Toggle ở tab Thiết bị.`;
+
   const h=n.hardware||{},tm=t.time||{};
   const newVer=(u.downloadUrl||'').match(/_([\d.]+)\.bin/)?.[1]||'?';
   $('sysGrid').innerHTML=card('Model',h.platform,esc('SN '+h.sn)+'<br>'+esc('MAC '+h.mac))
    +card('Firmware',h.version,u.needUpdate?`Có bản mới: <a href="${esc(u.changelogUrl)}" target="_blank" rel="noopener">${esc(newVer)}</a>`:'Mới nhất')
    +card('Giờ router',`${tm.hour}:${String(tm.min).padStart(2,'0')}`,esc(`${tm.day}/${tm.month}/${tm.year} · ${tm.timezone}`))
+   +`<div class="card" style="grid-column:span 2">
+      <h3>Kiểm soát truy cập Wi-Fi (MAC Filter)</h3>
+      <div class="sub" style="margin-bottom:10px">${modeDesc}</div>
+      <div class="seg">
+        <button class="${!isWl?'on-bl':''}" ${devSwitching?'disabled':''} onclick="switchFilterMode(0)">Blacklist</button>
+        <button class="${isWl?'on-wl':''}" ${devSwitching?'disabled':''} onclick="switchFilterMode(1)">Whitelist</button>
+      </div>
+    </div>`
    +`<div class="card"><h3>Tên router</h3><input id="rname" value="${esc(rn.name)}"><button class="b" style="margin-top:10px" onclick="setName()">Lưu</button></div>`
    +`<div class="card"><h3>Nguồn</h3><div class="row"><button class="b r" onclick="reboot()">Khởi động lại</button></div></div>`;
 }
