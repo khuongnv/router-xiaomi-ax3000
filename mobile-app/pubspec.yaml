@@ -2,7 +2,7 @@ name: mirouter
 description: "Ứng dụng quản lý Router Xiaomi AX3000 (RA80) — Liquid Glass, Zero Ads."
 publish_to: 'none'
 
-version: 1.0.0+1
+version: 1.1.0+2
 
 environment:
   sdk: '>=3.5.0 <4.0.0'
