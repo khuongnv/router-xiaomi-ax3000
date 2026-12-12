@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Gửi thông báo hoạt động của AI Agent và tác vụ dự án Mi Router AX3000 về kênh Telegram.
 .DESCRIPTION

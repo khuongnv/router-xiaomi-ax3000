@@ -1,4 +1,4 @@
-param (
+﻿param (
     [ValidateSet("patch", "minor", "major", "custom")]
     [string]$BumpType = "patch",
 
