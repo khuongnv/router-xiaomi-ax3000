@@ -38,7 +38,24 @@ button.b:active{transform:scale(.94)}button.g{background:rgba(255,255,255,.12)}b
 input,select{background:rgba(0,0,0,.5);color:var(--fg);border:.75px solid var(--rim);border-radius:12px;padding:8px 10px;width:100%;font:inherit}
 input:focus,select:focus{outline:none;border-color:var(--acc)}
 label{display:block;margin:10px 0 4px;color:var(--mut);font-size:12px}.row{display:flex;gap:8px;align-items:center}
-.tag{padding:2px 9px;border-radius:999px;font-size:11px;font-weight:600}.on1{background:rgba(52,199,89,.16);color:var(--ok)}.off1{background:rgba(255,69,58,.16);color:var(--bad)}
+.tag{padding:2px 9px;border-radius:999px;font-size:11px;font-weight:600;display:inline-block}.on1{background:rgba(52,199,89,.16);color:var(--ok)}.off1{background:rgba(255,69,58,.16);color:var(--bad)}.warn1{background:rgba(255,159,10,.16);color:var(--warn)}
+.warn-box{background:rgba(255,159,10,.10);border:.75px solid rgba(255,159,10,.35);border-radius:16px;padding:12px 16px;margin-bottom:12px;font-size:12.5px;line-height:1.55;color:#ffd699}
+.warn-box b{color:var(--warn)}
+.mode-bar{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;background:var(--glass);border:.75px solid var(--rim);border-radius:var(--r);padding:12px 16px;margin-bottom:12px}
+.seg{display:inline-flex;background:rgba(0,0,0,.55);border:.75px solid var(--rim);border-radius:999px;padding:3px;gap:3px}
+.seg button{background:none;border:0;color:var(--mut);padding:6px 14px;border-radius:999px;cursor:pointer;font-size:12.5px;font-weight:600;transition:all .32s var(--spring)}
+.seg button.on-bl{background:rgba(255,69,58,.24);color:#ff8a80;box-shadow:inset 0 0 0 .75px rgba(255,69,58,.45)}
+.seg button.on-wl{background:rgba(52,199,89,.22);color:var(--ok);box-shadow:inset 0 0 0 .75px rgba(52,199,89,.45)}
+.seg button:disabled{opacity:.5;cursor:wait}
+.sw{position:relative;display:inline-block;width:44px;height:26px;margin:0;flex-shrink:0;cursor:pointer}
+.sw input{opacity:0;width:0;height:0;position:absolute}
+.sw span{position:absolute;inset:0;border-radius:999px;background:rgba(255,69,58,.34);border:.75px solid rgba(255,255,255,.16);transition:background .28s var(--spring),opacity .2s}
+.sw span::before{content:"";position:absolute;width:20px;height:20px;left:2.5px;top:2.25px;border-radius:50%;background:#fff;box-shadow:0 2px 6px rgba(0,0,0,.4);transition:transform .32s var(--spring)}
+.sw input:checked+span{background:var(--ok);border-color:rgba(52,199,89,.6)}
+.sw input:checked+span::before{transform:translateX(18px)}
+.sw input:disabled+span{opacity:.45;cursor:wait}
+.icon-btn{background:rgba(255,255,255,.10);color:var(--fg);border:.75px solid var(--rim);width:30px;height:30px;border-radius:999px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;font-size:13px;transition:transform .25s var(--spring),background .2s}
+.icon-btn:hover{background:rgba(255,255,255,.18)}.icon-btn:active{transform:scale(.9)}
 pre{background:#0d0d0e;border:.5px solid #2c2c2e;padding:14px;border-radius:14px;overflow:auto;max-height:520px;font:12px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 #toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(120px);background:var(--dock);backdrop-filter:blur(20px);border:.75px solid var(--rim);padding:10px 18px;border-radius:999px;transition:transform .45s var(--spring)}
 #toast.show{transform:translateX(-50%) translateY(0)}
@@ -51,8 +68,11 @@ small{color:var(--mut)}a{color:var(--acc)}
 <main>
 <section class="sec" id="dash"><div class="grid" id="dashGrid"></div><h2>Top băng thông</h2><div class="tbl"><table id="topTbl"></table></div></section>
 <section class="sec" id="dev">
-  <div class="row" style="margin-bottom:12px"><nav id="devTabs" style="flex:1"></nav>
-  <input id="devQ" placeholder="🔍 Tìm theo tên, IP, MAC..." style="max-width:280px" oninput="renderDev()"><button class="b g" onclick="loadDev()">↻</button></div>
+  <div id="devModeBar"></div>
+  <div class="row" style="margin-bottom:12px;flex-wrap:wrap"><nav id="devTabs" style="flex:1"></nav>
+  <span id="devCleanBar" class="row"></span>
+  <input id="devQ" placeholder="🔍 Tìm theo tên, IP, MAC..." style="max-width:260px" oninput="renderDev()"><button class="b g" onclick="loadDev()">↻</button></div>
+  <div id="devDiag"></div>
   <div class="tbl"><table id="devTbl"></table></div>
 </section>
 <section class="sec" id="wifi"><div class="grid" id="wifiGrid" style="grid-template-columns:repeat(auto-fill,minmax(340px,1fr))"></div></section>
@@ -107,44 +127,325 @@ async function loadDash(){
    +(s.cpu?card('CPU',(s.cpu.load*100||0).toFixed(0)+'%',esc(s.cpu.core+' core · '+s.cpu.hz)):'')
    +(s.mem?card('RAM',((s.mem.usage||0)*100).toFixed(0)+'%',esc(s.mem.total)):'')+(s.upTime?card('Uptime',dur(s.upTime)):'');
   const d=(s.dev||[]).sort((a,b)=>b.downspeed-a.downspeed);
+  recordOnlineMacs(d.map(x=>x.mac));
   $('topTbl').innerHTML='<tr><th>Thiết bị</th><th>↓</th><th>↑</th><th>Tổng ↓</th><th>Online</th></tr>'
    +d.map(x=>`<tr><td>${esc(x.devname)}<br><small>${esc(x.mac)}</small></td><td>${sp(x.downspeed)}</td><td>${sp(x.upspeed)}</td><td>${sz(x.download)}</td><td>${dur(x.online)}</td></tr>`).join('');
 }
 
-// ---------- Thiết bị ----------
-let devAll=[],devTab='all';
+// ---------- Thiết bị (Blacklist ↔ Whitelist + Toggle Switch + Thời gian cuối + Clean) ----------
+const LAST_SEEN_KEY='mirouter_last_seen_v1';
+const HIDDEN_KEY='mirouter_hidden_macs_v1';
+let devAll=[],devTab='all',devSwitching=false,devHiddenCount=0;
+let devDiag={isAp:false,wfEnable:false,wfModel:0,activeRuleCount:0};
+const normMac=m=>String(m||'').trim().toUpperCase();
+const isRandMac=m=>{const b=parseInt(normMac(m).slice(0,2),16);return !Number.isNaN(b)&&(b&2)!==0&&(b&1)===0};
+const extractMacs=arr=>new Set((Array.isArray(arr)?arr:[]).map(x=>typeof x==='string'?normMac(x):normMac(x?.mac)).filter(Boolean));
+const isCleanable=x=>!x.online&&!x.whitelisted&&!x.wifiBlocked&&!x.wanBlocked;
+
+function loadHiddenMacs(){
+  try{return new Set((JSON.parse(localStorage.getItem(HIDDEN_KEY)||'[]')||[]).map(normMac).filter(Boolean))}catch{return new Set()}
+}
+function saveHiddenMacs(set){
+  try{localStorage.setItem(HIDDEN_KEY,JSON.stringify([...set]))}catch{}
+}
+
+function loadLastSeenMap(){
+  try{return JSON.parse(localStorage.getItem(LAST_SEEN_KEY)||'{}')||{}}catch{return {}}
+}
+function saveLastSeenMap(map){
+  try{
+    const entries=Object.entries(map).sort((a,b)=>b[1]-a[1]).slice(0,500);
+    localStorage.setItem(LAST_SEEN_KEY,JSON.stringify(Object.fromEntries(entries)));
+  }catch{}
+}
+function recordOnlineMacs(macs){
+  const list=(macs||[]).map(normMac).filter(Boolean);
+  if(!list.length)return loadLastSeenMap();
+  const map=loadLastSeenMap(),now=Date.now();
+  list.forEach(m=>map[m]=now);
+  saveLastSeenMap(map);
+  return map;
+}
+function extractSessionSec(x,stMap){
+  let sec=0;
+  const ips=Array.isArray(x.ip)?x.ip:[];
+  const act=ips.find(i=>i&&i.active==1&&(+i.online||0)>0);
+  if(act)sec=+act.online||0;
+  else ips.forEach(i=>{sec=Math.max(sec,+i?.online||0)});
+  if(!sec)sec=+x.statistics?.online||+stMap[x.mac]?.online||0;
+  return sec;
+}
+function extractRouterLastSeenMs(x){
+  for(const k of ['last_online','lastOnline','last_seen','lastSeen','utime']){
+    const v=+x[k]||0;
+    if(v>1e12)return v;
+    if(v>1e9)return v*1000;
+  }
+  return 0;
+}
+function formatLastSeen(ms){
+  if(!ms)return '';
+  const dt=new Date(ms),now=new Date(),diff=Math.floor((now-dt)/1000);
+  const hh=String(dt.getHours()).padStart(2,'0'),mm=String(dt.getMinutes()).padStart(2,'0');
+  if(diff<60)return 'Vừa dùng xong';
+  if(diff<3600)return `${Math.floor(diff/60)} phút trước (${hh}:${mm})`;
+  const dayStart=d=>new Date(d.getFullYear(),d.getMonth(),d.getDate()).getTime();
+  const days=Math.round((dayStart(now)-dayStart(dt))/86400000);
+  if(days===0)return `Hôm nay, ${hh}:${mm}`;
+  if(days===1)return `Hôm qua, ${hh}:${mm}`;
+  const dd=String(dt.getDate()).padStart(2,'0'),mo=String(dt.getMonth()+1).padStart(2,'0');
+  return `${dd}/${mo} ${hh}:${mm}`;
+}
+
 async function loadDev(){
-  const [d,f,w]=await Promise.all([api('misystem/devicelist'),api('xqnetwork/wifi_macfilter_info'),api('xqnetwork/wifi_connect_devices')]);
-  const sig={};(w.list||[]).forEach(x=>sig[x.mac]=x);
-  const all=[...(d.list||[])];
-  (f.flist||[]).forEach(x=>{if(!all.find(a=>a.mac==x.mac))all.push({mac:x.mac,name:x.name||x.origin_name,online:0,authority:x.authority||{},ip:[]})});
-  all.forEach(x=>{x.sig=sig[x.mac];x.blocked=x.authority?.wan===0});devAll=all;renderDev();
+  const [d,f,w,n,st]=await Promise.all([
+    api('misystem/devicelist'),
+    api('xqnetwork/wifi_macfilter_info'),
+    api('xqnetwork/wifi_connect_devices'),
+    api('misystem/newstatus'),
+    api('misystem/status')
+  ]);
+  const wfEnable=String(f.enable??0)==='1'||f.enable===true;
+  const wfModel=+(f.model??0)||0; // 0 = Blacklist, 1 = Whitelist
+  const wfMacs=extractMacs(f.macfilter);
+  devDiag={
+    isAp:String(n.netmode??0)!=='0'&&n.netmode!=null&&n.netmode!=='',
+    wfEnable,wfModel,activeRuleCount:wfMacs.size
+  };
+  const sig={};(w.list||[]).forEach(x=>{const m=normMac(x.mac);if(m)sig[m]=x});
+  const stMap={};(st.dev||[]).forEach(x=>{const m=normMac(x.mac);if(m)stMap[m]=x});
+  const byMac=new Map();
+  (d.list||[]).forEach(x=>{const m=normMac(x.mac);if(m)byMac.set(m,{...x,mac:m})});
+  (f.flist||[]).forEach(x=>{
+    const m=normMac(x.mac);if(!m)return;
+    if(!byMac.has(m))byMac.set(m,{mac:m,name:x.name||x.origin_name,online:0,authority:x.authority||{},ip:[],statistics:x.statistics});
+  });
+  wfMacs.forEach(m=>{
+    if(!byMac.has(m))byMac.set(m,{mac:m,name:m,online:0,authority:{},ip:[]});
+  });
+
+  const onlineMacs=[...byMac.values()].filter(x=>x.online==1).map(x=>x.mac);
+  const lastSeenMap=recordOnlineMacs(onlineMacs);
+  const hiddenSet=loadHiddenMacs();
+  let hiddenChanged=false;
+  [...onlineMacs,...wfMacs].forEach(m=>{if(hiddenSet.delete(m))hiddenChanged=true});
+  if(hiddenChanged)saveHiddenMacs(hiddenSet);
+
+  const nowMs=Date.now();
+  const isWl=wfEnable&&wfModel===1;
+  let hiddenCnt=0;
+
+  devAll=[...byMac.values()].map(x=>{
+    const online=x.online==1;
+    const wanBlocked=x.authority?.wan===0;
+    const wifiBlocked=wfEnable&&wfModel===0&&wfMacs.has(x.mac);
+    const whitelisted=wfModel===1&&wfMacs.has(x.mac);
+    const allowed=isWl?whitelisted:!wifiBlocked;
+    const sessionSec=extractSessionSec(x,stMap);
+    const routerMs=extractRouterLastSeenMs(x);
+    const cachedMs=lastSeenMap[x.mac]||0;
+    const lastSeenMs=online?nowMs:Math.max(routerMs,cachedMs);
+    return {
+      ...x,online,sig:sig[x.mac],wanBlocked,wifiBlocked,whitelisted,allowed,
+      blocked:!allowed,randMac:isRandMac(x.mac),sessionSec,lastSeenMs
+    };
+  }).filter(x=>{
+    if(isCleanable(x)&&hiddenSet.has(x.mac)){hiddenCnt++;return false;}
+    return true;
+  }).sort((a,b)=>{
+    if(a.online!==b.online)return a.online?-1:1;
+    if(a.lastSeenMs!==b.lastSeenMs)return b.lastSeenMs-a.lastSeenMs;
+    return (a.name||a.mac).localeCompare(b.name||b.mac);
+  });
+  devHiddenCount=hiddenCnt;
+  if(isWl&&devTab==='blocked')devTab='denied';
+  if(!isWl&&(devTab==='allowed'||devTab==='denied'))devTab='all';
+  renderDev();
 }
 function setDevTab(t){devTab=t;renderDev();}
 function renderDev(){
+  const isWl=devDiag.wfEnable&&devDiag.wfModel===1;
+  const modeDesc=isWl
+    ?`Đang bật <b>Whitelist</b> (${devDiag.activeRuleCount} thiết bị được phép) — tự động chặn mọi máy lạ & MAC ngẫu nhiên mới.`
+    :`Đang ở chế độ <b>Blacklist</b> (${devDiag.activeRuleCount} thiết bị bị chặn) — gạt tắt Toggle để ngắt Wi-Fi thiết bị.`;
+  $('devModeBar').innerHTML=`<div class="mode-bar">
+    <div><div style="font-weight:700;font-size:13.5px;margin-bottom:2px">Chế độ lọc Wi-Fi</div><div class="sub" style="margin:0">${modeDesc}</div></div>
+    <div class="seg">
+      <button class="${!isWl?'on-bl':''}" ${devSwitching?'disabled':''} onclick="switchFilterMode(0)">🚫 Blacklist</button>
+      <button class="${isWl?'on-wl':''}" ${devSwitching?'disabled':''} onclick="switchFilterMode(1)">✅ Whitelist</button>
+    </div>
+  </div>`;
+
   const q=$('devQ').value.trim().toLowerCase();
-  const cnt={all:devAll.length,online:devAll.filter(x=>x.online).length,blocked:devAll.filter(x=>x.blocked).length};
-  $('devTabs').innerHTML=[['all','Tất cả'],['online','Đang online'],['blocked','🚫 Đang chặn']]
-    .map(([k,v])=>`<button class="${devTab==k?'on':''}" onclick="setDevTab('${k}')">${v} (${cnt[k]})</button>`).join('');
-  const list=devAll.filter(x=>devTab=='all'||(devTab=='online'?x.online:x.blocked))
-    .filter(x=>!q||[x.name,x.oname,x.mac,...(x.ip||[]).map(i=>i.ip)].join(' ').toLowerCase().includes(q));
-  const bulk=devTab=='blocked'&&list.length?`<tr><td colspan="5"><button class="b" onclick="unblockAll()">Bỏ chặn tất cả (${list.length})</button></td></tr>`:'';
-  $('devTbl').innerHTML=bulk+'<tr><th>Tên</th><th>IP / MAC</th><th>Kết nối</th><th>Internet</th><th></th></tr>'
-   +(list.length?'':`<tr><td colspan="5" style="color:var(--mut)">Không có thiết bị</td></tr>`)
-   +list.map(x=>{const wan=!x.blocked,s=x.sig;
+  const tabs=isWl
+    ?[['all','Tất cả',devAll.length],['online','Đang online',devAll.filter(x=>x.online).length],['allowed','✅ Được phép',devAll.filter(x=>x.whitelisted).length],['denied','🚫 Chưa phép',devAll.filter(x=>!x.whitelisted).length]]
+    :[['all','Tất cả',devAll.length],['online','Đang online',devAll.filter(x=>x.online).length],['blocked','🚫 Đang chặn',devAll.filter(x=>x.wifiBlocked||x.wanBlocked).length]];
+  $('devTabs').innerHTML=tabs.map(([k,v,c])=>`<button class="${devTab==k?'on':''}" onclick="setDevTab('${k}')">${v} (${c})</button>`).join('');
+
+  const cleanableCnt=devAll.filter(isCleanable).length;
+  $('devCleanBar').innerHTML=(cleanableCnt?`<button class="b g" title="Ẩn các thiết bị đã offline (không thuộc Whitelist/Blacklist)" onclick="cleanOfflineDevices()">🧹 Clean (${cleanableCnt})</button>`:'')
+    +(devHiddenCount?`<button class="b g" title="Khôi phục danh sách thiết bị lịch sử đã dọn" onclick="restoreHiddenDevices()">Hiện lại (${devHiddenCount})</button>`:'');
+
+  const warns=[];
+  if(!devDiag.wfEnable)warns.push('<b>Wi-Fi MAC Filter đang tắt:</b> Khi gạt chặn hoặc chuyển sang Whitelist, hệ thống sẽ tự động bật bộ lọc Wi-Fi.');
+  if(isWl&&devAll.some(x=>x.whitelisted&&x.randMac))warns.push('<b>Lưu ý MAC ngẫu nhiên:</b> Một số máy trong Whitelist đang dùng Private Wi-Fi Address — nên tắt MAC ngẫu nhiên trên máy đó để tránh bị đổi MAC.');
+  $('devDiag').innerHTML=warns.length?`<div class="warn-box">${warns.map(w=>'• '+w).join('<br>')}</div>`:'';
+
+  const list=devAll.filter(x=>{
+    if(devTab==='all')return true;
+    if(devTab==='online')return x.online;
+    if(devTab==='allowed')return x.whitelisted;
+    if(devTab==='denied')return !x.whitelisted;
+    return x.wifiBlocked||x.wanBlocked;
+  }).filter(x=>!q||[x.name,x.oname,x.mac,...(x.ip||[]).map(i=>i.ip)].join(' ').toLowerCase().includes(q));
+
+  const missingOnline=isWl?devAll.filter(x=>x.online&&!x.whitelisted):[];
+  const bulk=isWl&&missingOnline.length
+    ?`<tr><td colspan="6"><button class="b" onclick="syncOnlineToWhitelist()">+ Thêm ${missingOnline.length} máy đang online vào Whitelist</button></td></tr>`
+    :(!isWl&&devTab==='blocked'&&list.length?`<tr><td colspan="6"><button class="b" onclick="unblockAll()">Bỏ chặn tất cả (${list.length})</button></td></tr>`:'');
+
+  $('devTbl').innerHTML=bulk+'<tr><th>Tên</th><th>IP / MAC</th><th>Kết nối</th><th>Dùng gần nhất</th><th>Trạng thái</th><th>Cho phép Wi-Fi</th></tr>'
+   +(list.length?'':`<tr><td colspan="6" style="color:var(--mut)">Không có thiết bị</td></tr>`)
+   +list.map(x=>{
+    const s=x.sig;
     const conn=s?(s.wifiIndex==1?'2.4G':s.wifiIndex==2?'5G':'')+' · '+esc(s.signal)+'%':(x.type==0?'LAN':'');
-    return `<tr><td>${esc(x.name||x.oname||'-')}</td><td>${esc((x.ip||[]).map(i=>i.ip).join(', ')||'-')}<br><small>${esc(x.mac)}</small></td>
-    <td>${x.online?'<span class="tag on1">online</span>':'<span class="tag off1">offline</span>'} ${conn}</td>
-    <td>${wan?'<span class="tag on1">cho phép</span>':'<span class="tag off1">chặn</span>'}</td>
-    <td class="row"><button class="b ${wan?'r':''}" data-mac="${esc(x.mac)}" data-wan="${wan?0:1}" onclick="block(this.dataset.mac,+this.dataset.wan)">${wan?'Chặn':'Bỏ chặn'}</button>
-    <button class="b g" data-mac="${esc(x.mac)}" data-name="${esc(x.name||'')}" onclick="rename(this.dataset.mac,this.dataset.name)">Đổi tên</button></td></tr>`}).join('');
+    const lastUsed=x.online
+      ?`<span style="color:var(--ok);font-weight:600">Đang dùng</span>${x.sessionSec?`<br><small>Phiên ${dur(x.sessionSec)}</small>`:''}`
+      :(x.lastSeenMs
+        ?`${esc(formatLastSeen(x.lastSeenMs))}${x.sessionSec?`<br><small>Phiên cuối ${dur(x.sessionSec)}</small>`:''}`
+        :(x.sessionSec?`<small>Phiên gần nhất ${dur(x.sessionSec)}</small>`:'<small>Chưa ghi nhận</small>'));
+    const stTag=isWl
+      ?(x.whitelisted?'<span class="tag on1">Trong Whitelist</span>':'<span class="tag off1">Chưa cho phép</span>')
+      :(x.wifiBlocked?'<span class="tag off1">Đang chặn Wi-Fi</span>':x.wanBlocked?'<span class="tag warn1">Chặn WAN cũ</span>':'<span class="tag on1">Cho phép</span>');
+    const extraTags=(x.randMac?' <span class="tag warn1" title="Thiết bị dùng Private Wi-Fi Address có thể tự đổi MAC">MAC ngẫu nhiên</span>':'')
+      +(!x.allowed&&x.online?' <span class="tag off1">Vẫn online</span>':'');
+    return `<tr>
+      <td>${esc(x.name||x.oname||'-')}${extraTags}</td>
+      <td>${esc((x.ip||[]).map(i=>i.ip).join(', ')||'-')}<br><small>${esc(x.mac)}</small></td>
+      <td>${x.online?'<span class="tag on1">online</span>':'<span class="tag off1">offline</span>'} ${conn}</td>
+      <td>${lastUsed}</td>
+      <td>${stTag}</td>
+      <td class="row">
+        <label class="sw" title="${x.allowed?'Đang cho phép — gạt tắt để chặn Wi-Fi':'Đang chặn — gạt bật để cho phép Wi-Fi'}">
+          <input type="checkbox" ${x.allowed?'checked':''} data-mac="${esc(x.mac)}" data-name="${esc(x.name||x.oname||'')}" onchange="toggleAccess(this)">
+          <span></span>
+        </label>
+        <button class="icon-btn" title="Đổi tên thiết bị" data-mac="${esc(x.mac)}" data-name="${esc(x.name||'')}" onclick="rename(this.dataset.mac,this.dataset.name)">✎</button>
+      </td>
+    </tr>`}).join('');
 }
+
+async function switchFilterMode(targetModel){
+  const curIsWl=devDiag.wfEnable&&devDiag.wfModel===1;
+  if((targetModel===1&&curIsWl)||(targetModel===0&&!curIsWl&&devDiag.wfEnable))return;
+  if(devSwitching)return;
+  if(targetModel===0){
+    if(!confirm('Chuyển về chế độ Blacklist? Mọi thiết bị sẽ được kết nối Wi-Fi trừ các máy trong danh sách chặn.'))return;
+    devSwitching=true;renderDev();
+    try{
+      res(await api('xqnetwork/set_wifi_macfilter',{enable:1,model:0}));
+      setTimeout(loadDev,1200);
+    }finally{devSwitching=false;}
+    return;
+  }
+  // Chuyển Blacklist -> Whitelist an toàn 3 bước: thêm toàn bộ máy đang online -> xác minh -> bật model=1
+  const onlineList=devAll.filter(x=>x.online);
+  const wlInfo=await api('xqnetwork/wifi_macfilter_info',{model:1});
+  const existingWl=extractMacs(wlInfo.macfilter);
+  const toAdd=onlineList.filter(x=>!existingWl.has(x.mac));
+  if(existingWl.size===0&&toAdd.length===0){
+    toast('⚠️ Không có thiết bị nào đang online hoặc trong Whitelist — hủy để tránh khóa trắng mạng');
+    return;
+  }
+  const names=onlineList.map(x=>'• '+(x.name||x.oname||x.mac)+(x.randMac?' (MAC ngẫu nhiên)':'')).join('\n');
+  const msg=`Chuyển sang chế độ Whitelist (Chỉ cho phép danh sách)?\n\nHệ thống sẽ tự động thêm ${toAdd.length} thiết bị đang online vào Whitelist trước khi bật để không làm gián đoạn mạng:\n${names||'(dùng danh sách Whitelist có sẵn)'}`;
+  if(!confirm(msg))return;
+  devSwitching=true;renderDev();
+  try{
+    for(const x of toAdd){
+      await api('xqnetwork/edit_device',{mac:x.mac,model:1,option:0,name:x.name||x.oname||x.mac});
+    }
+    const verify=await api('xqnetwork/wifi_macfilter_info',{model:1});
+    if(extractMacs(verify.macfilter).size===0){
+      toast('✗ Không xác minh được danh sách Whitelist — đã hủy kích hoạt để đảm bảo an toàn');
+      return;
+    }
+    const r=await api('xqnetwork/set_wifi_macfilter',{enable:1,model:1});
+    res(r);
+    setTimeout(loadDev,1500);
+  }finally{devSwitching=false;}
+}
+
+async function syncOnlineToWhitelist(){
+  const toAdd=devAll.filter(x=>x.online&&!x.whitelisted);
+  if(!toAdd.length)return;
+  if(!confirm(`Thêm ${toAdd.length} thiết bị đang online vào Whitelist?`))return;
+  for(const x of toAdd){
+    await api('xqnetwork/edit_device',{mac:x.mac,model:1,option:0,name:x.name||x.oname||x.mac});
+  }
+  toast(`✓ Đã thêm ${toAdd.length} thiết bị vào Whitelist`);
+  loadDev();
+}
+
+async function toggleAccess(el){
+  const mac=normMac(el.dataset.mac),name=el.dataset.name||mac;
+  const allow=el.checked;
+  const isWl=devDiag.wfEnable&&devDiag.wfModel===1;
+  const dev=devAll.find(d=>d.mac===mac);
+
+  if(isWl&&!allow&&devDiag.activeRuleCount<=1){
+    el.checked=true;
+    toast('⚠️ Không thể gỡ thiết bị cuối cùng trong Whitelist. Hãy chuyển sang Blacklist trước.');
+    return;
+  }
+  if(!allow){
+    const msg=isWl?`Gỡ "${name}" khỏi Whitelist (ngắt Wi-Fi thiết bị này)?`:`Chặn Wi-Fi thiết bị "${name}"?`;
+    if(!confirm(msg)){el.checked=true;return;}
+  }
+  el.disabled=true;
+  try{
+    let r;
+    if(isWl){
+      r=await api('xqnetwork/edit_device',{mac,model:1,option:allow?0:1,name});
+    }else{
+      if(!allow&&!devDiag.wfEnable){
+        await api('xqnetwork/set_wifi_macfilter',{enable:1,model:0});
+      }
+      r=await api('xqnetwork/edit_device',{mac,model:0,option:allow?1:0,name});
+      if(allow&&dev?.wanBlocked)await api('xqsystem/set_mac_filter',{mac,wan:1});
+    }
+    res(r);
+    await loadDev();
+  }catch(e){
+    el.checked=!allow;
+    toast('✗ '+e);
+  }finally{el.disabled=false;}
+}
+
 async function unblockAll(){
-  const l=devAll.filter(x=>x.blocked);if(!confirm(`Bỏ chặn ${l.length} thiết bị?`))return;
-  for(const x of l)await api('xqsystem/set_mac_filter',{mac:x.mac,wan:1},true);toast('✓ Đã bỏ chặn');loadDev();
+  const l=devAll.filter(x=>x.wifiBlocked||x.wanBlocked);if(!confirm(`Bỏ chặn tất cả ${l.length} thiết bị?`))return;
+  for(const x of l){
+    if(x.wifiBlocked)await api('xqnetwork/edit_device',{mac:x.mac,model:0,option:1});
+    if(x.wanBlocked)await api('xqsystem/set_mac_filter',{mac:x.mac,wan:1});
+  }
+  toast('✓ Đã bỏ chặn tất cả');loadDev();
 }
-async function block(mac,wan){if(!confirm((wan?'Bỏ chặn ':'Chặn internet ')+mac+'?'))return;res(await api('xqsystem/set_mac_filter',{mac,wan},true));loadDev();}
-async function rename(mac,old){const name=prompt('Tên mới',old);if(!name)return;res(await api('xqnetwork/edit_device',{mac,name},true));loadDev();}
+function cleanOfflineDevices(){
+  const list=devAll.filter(isCleanable);
+  if(!list.length)return;
+  if(!confirm(`Dọn gọn ${list.length} thiết bị đã offline (không thuộc Whitelist/Blacklist)?\nThiết bị sẽ tự hiện lại nếu kết nối lại Wi-Fi.`))return;
+  const hidden=loadHiddenMacs(),seen=loadLastSeenMap();
+  list.forEach(x=>{hidden.add(x.mac);delete seen[x.mac]});
+  saveHiddenMacs(hidden);saveLastSeenMap(seen);
+  toast(`✓ Đã dọn gọn ${list.length} thiết bị offline`);
+  loadDev();
+}
+function restoreHiddenDevices(){
+  saveHiddenMacs(new Set());
+  toast('✓ Đã khôi phục danh sách thiết bị đã ẩn');
+  loadDev();
+}
+async function rename(mac,old){const name=prompt('Tên mới',old);if(!name)return;res(await api('xqnetwork/edit_device',{mac:normMac(mac),name},true));loadDev();}
 
 // ---------- WiFi ----------
 async function loadWifi(){

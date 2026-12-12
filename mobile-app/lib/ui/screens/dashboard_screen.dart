@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/formatters.dart';
 import '../../data/router/router_api.dart';
+import '../../data/storage/device_activity_store.dart';
 import '../widgets/feedback.dart';
 import '../widgets/glass_card.dart';
 import '../widgets/stat_card.dart';
@@ -52,6 +53,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
           _sys = r[2];
           _error = null;
         });
+        final onlineMacs = [
+          for (final d in (r[0]['dev'] as List? ?? const []))
+            if (d is Map && d['mac'] != null) '${d['mac']}',
+        ];
+        if (onlineMacs.isNotEmpty) {
+          unawaited(const DeviceActivityStore().recordOnline(onlineMacs));
+        }
       }
     } catch (e) {
       if (mounted) setState(() => _error = errorText(e));

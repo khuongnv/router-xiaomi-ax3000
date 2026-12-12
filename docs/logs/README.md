@@ -2,5 +2,8 @@
 
 | Ngày | Tệp Nhật Ký | Nhiệm Vụ | Agent Chủ Trì | Trạng Thái |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-12 | [`2026-12-12_clean_offline_devices.md`](./2026-12-12_clean_offline_devices.md) | Bổ sung nút Dọn thiết bị offline (Clean) trên Web Lab & Flutter | `lead-architect` | ✅ Hoàn thành |
+| 2026-12-12 | [`2026-12-12_whitelist_toggle_and_last_seen.md`](./2026-12-12_whitelist_toggle_and_last_seen.md) | Triển khai Blacklist/Whitelist Switch, Toggle Switch Apple HIG và Thời gian cuối sử dụng mạng | `lead-architect` | ✅ Hoàn thành |
+| 2026-12-12 | [`2026-12-12_fix_device_blocking_2tier.md`](./2026-12-12_fix_device_blocking_2tier.md) | Khắc phục chặn thiết bị 2 tầng (Wi-Fi Blacklist + WAN) và chẩn đoán nguyên nhân lọt mạng | `router-api-specialist` | ✅ Hoàn thành |
 | 2026-12-12 | [`2026-12-12_release_v1_0_0.md`](./2026-12-12_release_v1_0_0.md) | Phát hành phiên bản Mi Router AX3000 v1.0.0 (Android) | `qa-release-specialist` | ✅ Hoàn thành |
 | 2026-12-12 | [`2026-12-12_restructure_web_mobile_and_ping_standards.md`](./2026-12-12_restructure_web_mobile_and_ping_standards.md) | Tái cấu trúc 2 phần Web App + Flutter Mobile App và chuẩn hóa theo dự án Ping | `lead-architect` | ✅ Hoàn thành |
