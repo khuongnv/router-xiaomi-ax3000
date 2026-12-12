@@ -8,6 +8,7 @@ import '../../core/utils/formatters.dart';
 import '../../data/router/device_block_service.dart';
 import '../../data/router/router_api.dart';
 import '../../data/storage/device_activity_store.dart';
+import '../widgets/add_whitelist_device_sheet.dart';
 import '../widgets/feedback.dart';
 import '../widgets/glass_stat_filter_bar.dart';
 
@@ -38,6 +39,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
   bool _loading = true;
   bool _hasLoaded = false;
   int _hiddenCount = 0;
+  DateTime? _pairingExpiresAt;
   final Set<String> _busyMacs = {};
 
   @override
@@ -71,15 +73,65 @@ class _DevicesScreenState extends State<DevicesScreen> {
     setState(() => _loading = true);
     try {
       final snap = await _service.loadSnapshot();
-      unawaited(_activityStore.saveLastWhitelistMode(snap.diagnostics.isWhitelistMode));
+      var pairingExp = await _activityStore.loadPairingExpiresAt();
+      // Nếu router đã bật lại Whitelist, xoá cờ cửa sổ ghép nối cũ.
+      if (snap.diagnostics.isWhitelistMode && pairingExp != null) {
+        await _activityStore.savePairingExpiresAt(null);
+        pairingExp = null;
+      }
+      if (snap.diagnostics.wifiFilterEnabled) {
+        unawaited(_activityStore.saveLastWhitelistMode(snap.diagnostics.isWhitelistMode));
+      }
       if (mounted) {
         setState(() {
           _all = snap.devices;
           _diag = snap.diagnostics;
           _hiddenCount = snap.hiddenCount;
+          _pairingExpiresAt = pairingExp;
           _hasLoaded = true;
         });
       }
+    } catch (e) {
+      if (mounted) showMessage(context, errorText(e));
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _openAddWhitelistSheet() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF1C1C1E),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        side: BorderSide(color: AppColors.rim, width: 0.75),
+      ),
+      builder: (_) => AddWhitelistDeviceSheet(
+        service: _service,
+        activityStore: _activityStore,
+        initialExpiresAt: _pairingExpiresAt,
+        onChanged: () {
+          if (mounted) unawaited(_load());
+        },
+      ),
+    );
+    if (mounted) await _load();
+  }
+
+  Future<void> _relockWhitelistNow() async {
+    setState(() => _loading = true);
+    try {
+      final r = await _service.closePairingWindow();
+      await _activityStore.savePairingExpiresAt(null);
+      if (mounted) {
+        if (r['code'] == 0) {
+          showMessage(context, '✓ Đã khoá lại Whitelist an toàn');
+        } else {
+          showResult(context, r);
+        }
+      }
+      await _load();
     } catch (e) {
       if (mounted) showMessage(context, errorText(e));
     } finally {
@@ -366,9 +418,11 @@ class _DevicesScreenState extends State<DevicesScreen> {
     final modeColor = isWl ? AppColors.good : (blockedCount > 0 ? AppColors.bad : AppColors.textSecondary);
     final ruleCountText = _hasLoaded ? '${_diag.activeRuleCount}' : '...';
     final modeText = isWl ? 'Whitelist · $ruleCountText cho phép' : 'Blacklist · $ruleCountText chặn';
+    final hasOpenPairingBanner = _pairingExpiresAt != null && !_diag.wifiFilterEnabled;
+    final pairingExpired = hasOpenPairingBanner && _pairingExpiresAt!.isBefore(DateTime.now());
 
     return Column(children: [
-      // 1. Header Strip siêu gọn: trạng thái chế độ (chỉ đọc) + nút Dọn + Menu ⋯
+      // 1. Header Strip siêu gọn: trạng thái chế độ (chỉ đọc) + nút Thêm (Whitelist) + nút Dọn + Menu ⋯
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
         child: Row(children: [
@@ -403,6 +457,28 @@ class _DevicesScreenState extends State<DevicesScreen> {
             ),
           ),
           const SizedBox(width: 8),
+          if (isWl || hasOpenPairingBanner)
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(999),
+                onTap: _openAddWhitelistSheet,
+                child: Container(
+                  height: 28,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  decoration: BoxDecoration(
+                    color: AppColors.good.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: AppColors.good.withValues(alpha: 0.42), width: 0.75),
+                  ),
+                  child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(Icons.add_rounded, size: 15, color: AppColors.good),
+                    SizedBox(width: 3),
+                    Text('Thêm', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: AppColors.good)),
+                  ]),
+                ),
+              ),
+            ),
           if (cleanableCount > 0)
             Padding(
               padding: const EdgeInsets.only(right: 6),
@@ -434,6 +510,8 @@ class _DevicesScreenState extends State<DevicesScreen> {
             ),
             onSelected: (action) {
               switch (action) {
+                case 'add_whitelist':
+                  _openAddWhitelistSheet();
                 case 'sync_online':
                   _syncOnlineToWhitelist();
                 case 'unblock_all':
@@ -447,6 +525,15 @@ class _DevicesScreenState extends State<DevicesScreen> {
               }
             },
             itemBuilder: (_) => [
+              if (isWl || hasOpenPairingBanner)
+                const PopupMenuItem(
+                  value: 'add_whitelist',
+                  child: Row(children: [
+                    Icon(Icons.person_add_alt_1_rounded, size: 18, color: AppColors.good),
+                    SizedBox(width: 10),
+                    Text('Thêm thiết bị mới vào Whitelist'),
+                  ]),
+                ),
               if (isWl && missingOnline.isNotEmpty)
                 PopupMenuItem(
                   value: 'sync_online',
@@ -504,6 +591,60 @@ class _DevicesScreenState extends State<DevicesScreen> {
           ),
         ]),
       ),
+
+      // 1b. Banner nhắc khoá lại Whitelist nếu cửa sổ ghép nối đang mở nền / quên khoá
+      if (hasOpenPairingBanner)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+            decoration: BoxDecoration(
+              color: (pairingExpired ? AppColors.bad : AppColors.warn).withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(13),
+              border: Border.all(
+                color: (pairingExpired ? AppColors.bad : AppColors.warn).withValues(alpha: 0.42),
+                width: 0.75,
+              ),
+            ),
+            child: Row(children: [
+              Icon(
+                pairingExpired ? Icons.lock_open_rounded : Icons.radar_rounded,
+                size: 16,
+                color: pairingExpired ? AppColors.bad : AppColors.warn,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: GestureDetector(
+                  onTap: _openAddWhitelistSheet,
+                  child: Text(
+                    pairingExpired
+                        ? 'Cửa sổ ghép nối đã hết giờ nhưng Whitelist chưa khoá!'
+                        : 'Đang mở cửa ghép nối Wi-Fi · chạm để xem máy mới',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: pairingExpired ? AppColors.bad : const Color(0xFFFFD699),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              InkWell(
+                borderRadius: BorderRadius.circular(999),
+                onTap: _loading ? null : _relockWhitelistNow,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: AppColors.good.withValues(alpha: 0.22),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: AppColors.good.withValues(alpha: 0.50), width: 0.75),
+                  ),
+                  child: const Text('Khoá lại', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.good)),
+                ),
+              ),
+            ]),
+          ),
+        ),
 
       // 2. Ô tìm kiếm Liquid Glass mảnh
       Padding(

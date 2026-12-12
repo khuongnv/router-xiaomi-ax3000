@@ -85,6 +85,14 @@ class DeviceBlockService {
 
   static String normalizeMac(Object? raw) => '${raw ?? ''}'.trim().toUpperCase();
 
+  /// Chuẩn hoá mọi định dạng MAC (`aa-bb-cc-11-22-33`, `aabbcc112233`, `aa:bb:cc:11:22:33`) -> `AA:BB:CC:11:22:33`.
+  /// Trả về `null` nếu không đủ đúng 12 ký tự hex hợp lệ.
+  static String? parseAndFormatMac(String raw) {
+    final hex = raw.replaceAll(RegExp(r'[^0-9a-fA-F]'), '').toUpperCase();
+    if (hex.length != 12) return null;
+    return [for (var i = 0; i < 12; i += 2) hex.substring(i, i + 2)].join(':');
+  }
+
   /// Nhận diện MAC ngẫu nhiên (Private Wi-Fi Address) qua bit LAA (bit 1 của octet đầu).
   static bool isLocallyAdministeredMac(String mac) {
     final m = normalizeMac(mac);
@@ -376,6 +384,62 @@ class DeviceBlockService {
         'xqnetwork/edit_device',
         params: {'mac': normalizeMac(device.mac), 'model': '1', 'option': '0', 'name': device.displayName},
       );
+
+  /// Thêm trực tiếp một địa chỉ MAC thủ công vào Whitelist (không cần thiết bị đã từng kết nối).
+  Future<Map<String, dynamic>> addManualMacToWhitelist(String rawMac, {String name = ''}) async {
+    final mac = parseAndFormatMac(rawMac);
+    if (mac == null) {
+      return const {'code': -1, 'msg': 'Địa chỉ MAC không hợp lệ (cần đúng 12 ký tự hex)'};
+    }
+    final display = name.trim().isNotEmpty ? name.trim() : mac;
+    return api.call(
+      'xqnetwork/edit_device',
+      params: {'mac': mac, 'model': '1', 'option': '0', 'name': display},
+    );
+  }
+
+  /// Lấy tập hợp MAC hiện đang nằm trong danh sách Whitelist (`model=1`).
+  Future<Set<String>> loadCurrentWhitelistMacs() async {
+    final wlInfo = await api.call('xqnetwork/wifi_macfilter_info', params: const {'model': '1'});
+    return extractMacSet(wlInfo['macfilter']);
+  }
+
+  /// Mở cửa tạm thời để thiết bị mới kết nối Wi-Fi (giữ nguyên danh sách Whitelist trên router).
+  Future<Map<String, dynamic>> openPairingWindow() =>
+      api.call('xqnetwork/set_wifi_macfilter', params: const {'enable': '0', 'model': '1'});
+
+  /// Khoá lại chế độ Whitelist sau khi hoàn tất ghép nối.
+  Future<Map<String, dynamic>> closePairingWindow() =>
+      api.call('xqnetwork/set_wifi_macfilter', params: const {'enable': '1', 'model': '1'});
+
+  /// Quét nhanh các thiết bị đang online chưa có trong Whitelist trong phiên ghép nối.
+  Future<List<DeviceItem>> fetchOnlineDevicesForPairing(Set<String> existingWhitelistMacs) async {
+    final dl = await api.call('misystem/devicelist');
+    final out = <DeviceItem>[];
+    for (final raw in (dl['list'] as List? ?? const [])) {
+      if (raw is! Map) continue;
+      if (raw['online'] != 1 && raw['online'] != '1' && raw['online'] != true) continue;
+      final mac = normalizeMac(raw['mac']);
+      if (mac.isEmpty || existingWhitelistMacs.contains(mac)) continue;
+      final ips = <String>[
+        for (final ip in (raw['ip'] as List? ?? const []))
+          if (ip is Map && ip['ip'] != null && '${ip['ip']}'.isNotEmpty) '${ip['ip']}',
+      ];
+      out.add(DeviceItem(
+        mac: mac,
+        name: '${raw['name'] ?? ''}'.trim(),
+        originName: '${raw['oname'] ?? ''}'.trim(),
+        ips: ips,
+        online: true,
+        isLan: raw['type'] == 0,
+        wanBlocked: false,
+        wifiBlocked: false,
+        whitelisted: false,
+        isRandomizedMac: isLocallyAdministeredMac(mac),
+      ));
+    }
+    return out;
+  }
 
   Future<Map<String, dynamic>> removeFromWhitelist(DeviceItem device, int currentWhitelistCount) async {
     if (currentWhitelistCount <= 1) {

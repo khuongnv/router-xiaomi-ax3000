@@ -69,6 +69,7 @@ small{color:var(--mut)}a{color:var(--acc)}
 <section class="sec" id="dash"><div class="grid" id="dashGrid"></div><h2>Top băng thông</h2><div class="tbl"><table id="topTbl"></table></div></section>
 <section class="sec" id="dev">
   <div id="devModeBar"></div>
+  <div id="devAddBox"></div>
   <div class="row" style="margin-bottom:12px;flex-wrap:wrap"><nav id="devTabs" style="flex:1"></nav>
   <span id="devCleanBar" class="row"></span>
   <input id="devQ" placeholder="🔍 Tìm theo tên, IP, MAC..." style="max-width:260px" oninput="renderDev()"><button class="b g" onclick="loadDev()">↻</button></div>
@@ -137,6 +138,8 @@ const LAST_SEEN_KEY='mirouter_last_seen_v1';
 const HIDDEN_KEY='mirouter_hidden_macs_v1';
 let devAll=[],devTab='all',devSwitching=false,devHiddenCount=0;
 let devDiag={isAp:false,wfEnable:true,wfModel:1,activeRuleCount:0};
+let addBoxOpen=false,addBoxTab='pair',pairActive=false,pairExpiresAt=0,pairBaseline=new Set(),pairCandidates=[],pairApproved=new Set(),pairTickT=null,pairPollT=null;
+const parseMacInput=raw=>{const h=String(raw||'').replace(/[^0-9a-fA-F]/g,'').toUpperCase();return h.length===12?h.match(/.{2}/g).join(':'):''};
 const normMac=m=>String(m||'').trim().toUpperCase();
 const isRandMac=m=>{const b=parseInt(normMac(m).slice(0,2),16);return !Number.isNaN(b)&&(b&2)!==0&&(b&1)===0};
 const extractMacs=arr=>new Set((Array.isArray(arr)?arr:[]).map(x=>typeof x==='string'?normMac(x):normMac(x?.mac)).filter(Boolean));
@@ -269,8 +272,12 @@ function renderDev(){
     :`<span class="tag off1">● Blacklist · ${devDiag.activeRuleCount} đang chặn</span>`;
   $('devModeBar').innerHTML=`<div class="mode-bar" style="padding:8px 14px">
     <div class="row" style="gap:10px;flex-wrap:wrap">${modeBadge}<span class="sub" style="margin:0">${isWl?'Chỉ thiết bị trong danh sách mới kết nối được Wi-Fi':'Gạt tắt Toggle để ngắt Wi-Fi thiết bị'}</span></div>
-    <button class="b g" style="padding:5px 12px;font-size:12px" onclick="go('sys')">Đổi chế độ trong Hệ thống →</button>
+    <div class="row" style="gap:8px">
+      ${(isWl||pairActive)?`<button class="b" style="padding:5px 12px;font-size:12px;background:rgba(52,199,89,.20);color:var(--ok);border:.75px solid rgba(52,199,89,.45)" onclick="toggleAddBox()">${addBoxOpen?'Đóng thêm máy':'+ Thêm máy mới'}</button>`:''}
+      <button class="b g" style="padding:5px 12px;font-size:12px" onclick="go('sys')">Đổi chế độ trong Hệ thống →</button>
+    </div>
   </div>`;
+  renderAddBox();
 
   const q=$('devQ').value.trim().toLowerCase();
   const tabs=[
@@ -445,6 +452,103 @@ async function rescanDevicesFromRouter(){
   saveHiddenMacs(new Set());
   await loadDev();
   toast('✓ Đã quét lại toàn bộ danh sách thiết bị từ router');
+}
+function toggleAddBox(){addBoxOpen=!addBoxOpen;renderDev();}
+function setAddBoxTab(t){addBoxTab=t;renderAddBox();}
+function renderAddBox(){
+  const el=$('devAddBox');
+  if(!el)return;
+  if(!addBoxOpen&&!pairActive){el.innerHTML='';return;}
+  const remSec=Math.max(0,Math.ceil((pairExpiresAt-Date.now())/1000));
+  const mm=String(Math.floor(remSec/60)).padStart(2,'0'),ss=String(remSec%60).padStart(2,'0');
+  const pairBody=pairActive
+    ?`<div class="row" style="justify-content:space-between;flex-wrap:wrap;margin-bottom:10px">
+        <div><span class="tag warn1">● Đang mở cửa ghép nối · còn ${mm}:${ss}</span>
+        <div class="sub" style="margin-top:4px">Hãy kết nối máy mới vào Wi-Fi ngay bây giờ — thiết bị sẽ tự hiện bên dưới (quét mỗi 3 giây).</div></div>
+        <button class="b r" onclick="stopPairingWindow(false)">Hoàn tất & Khoá lại Whitelist</button>
+      </div>`
+      +(pairCandidates.length
+        ?pairCandidates.map(x=>{
+          const ok=pairApproved.has(x.mac);
+          return `<div class="row" style="justify-content:space-between;padding:8px 10px;border-radius:12px;background:rgba(255,255,255,.04);margin-bottom:6px">
+            <div><b>${esc(x.name||x.mac)}</b> ${x.randMac?'<span class="tag warn1">MAC ngẫu nhiên</span>':''}<br><small>${esc(x.ip||'-')} · ${esc(x.mac)}</small></div>
+            ${ok?'<span class="tag on1">✓ Đã duyệt</span>':`<button class="b" style="padding:5px 12px;font-size:12px" data-mac="${esc(x.mac)}" data-name="${esc(x.name||x.mac)}" onclick="approvePairDevice(this.dataset.mac,this.dataset.name)">+ Duyệt vào Whitelist</button>`}
+          </div>`;
+        }).join('')
+        :`<div class="sub" style="padding:6px 0">Đang chờ thiết bị mới kết nối vào Wi-Fi...</div>`)
+    :`<div class="sub" style="margin-bottom:10px">Mở cửa Wi-Fi tạm thời <b>3 phút</b> (giữ nguyên danh sách Whitelist hiện có) để máy mới kết nối, duyệt 1 chạm rồi tự động khoá lại. Khuyên tắt "Địa chỉ Wi-Fi riêng tư" trên máy mới để giữ MAC cố định.</div>
+      <button class="b" onclick="startPairingWindow()">Mở cửa ghép nối (3 phút)</button>`;
+
+  const manualBody=`<div class="row" style="flex-wrap:wrap;gap:8px">
+      <input id="manualMac" placeholder="Địa chỉ MAC (VD: AA:BB:CC:11:22:33)" style="flex:1;min-width:210px" oninput="updateManualMacHint()">
+      <input id="manualName" placeholder="Tên gợi nhớ (tuỳ chọn)" style="flex:1;min-width:170px">
+      <button class="b" onclick="addManualMac()">Thêm vào Whitelist</button>
+    </div>
+    <div id="manualMacHint" class="sub" style="margin-top:6px">Không cần mở cửa Wi-Fi — hỗ trợ dán MAC mọi định dạng (dấu :, dấu - hoặc 12 ký tự hex).</div>`;
+
+  el.innerHTML=`<div class="card" style="margin-bottom:12px">
+    <div class="row" style="justify-content:space-between;margin-bottom:10px;flex-wrap:wrap">
+      <b style="font-size:14px">Thêm thiết bị mới vào Whitelist</b>
+      <div class="seg">
+        <button class="${addBoxTab==='pair'?'on-wl':''}" onclick="setAddBoxTab('pair')">Ghép nối nhanh (3 phút)</button>
+        <button class="${addBoxTab==='manual'?'on-wl':''}" onclick="setAddBoxTab('manual')">Nhập MAC thủ công</button>
+      </div>
+    </div>
+    ${addBoxTab==='pair'?pairBody:manualBody}
+  </div>`;
+}
+function updateManualMacHint(){
+  const h=$('manualMacHint');if(!h)return;
+  const raw=$('manualMac')?.value||'';
+  if(!raw.trim()){h.textContent='Không cần mở cửa Wi-Fi — hỗ trợ dán MAC mọi định dạng.';return;}
+  const mac=parseMacInput(raw);
+  if(!mac){h.innerHTML='<span style="color:var(--bad)">✗ Địa chỉ MAC chưa đủ 12 ký tự hex hợp lệ.</span>';return;}
+  h.innerHTML=`<span style="color:var(--ok)">✓ MAC chuẩn hoá: <b>${esc(mac)}</b></span>`
+    +(isRandMac(mac)?' · <span style="color:var(--warn)">⚠️ MAC ngẫu nhiên (nên tắt Private Wi-Fi Address trên máy đó)</span>':'');
+}
+async function addManualMac(){
+  const mac=parseMacInput($('manualMac')?.value||'');
+  if(!mac){toast('✗ Địa chỉ MAC không hợp lệ');return;}
+  const name=($('manualName')?.value||'').trim()||mac;
+  const r=await api('xqnetwork/edit_device',{mac,model:1,option:0,name});
+  res(r);
+  if(r.code===0){if($('manualMac'))$('manualMac').value='';if($('manualName'))$('manualName').value='';await loadDev();}
+}
+async function startPairingWindow(){
+  if(pairActive)return;
+  const wlInfo=await api('xqnetwork/wifi_macfilter_info',{model:1});
+  pairBaseline=extractMacs(wlInfo.macfilter);
+  pairCandidates=[];pairApproved=new Set();
+  const r=await api('xqnetwork/set_wifi_macfilter',{enable:0,model:1});
+  if(r.code!==0){res(r);return;}
+  pairActive=true;addBoxOpen=true;addBoxTab='pair';
+  pairExpiresAt=Date.now()+180000;
+  clearInterval(pairTickT);clearInterval(pairPollT);
+  pairTickT=setInterval(()=>{if(Date.now()>=pairExpiresAt){stopPairingWindow(true);}else{renderAddBox();}},1000);
+  pairPollT=setInterval(pollPairingDevices,3000);
+  toast('✓ Đã mở cửa ghép nối 3 phút — hãy kết nối thiết bị mới vào Wi-Fi');
+  renderDev();
+  pollPairingDevices();
+}
+async function pollPairingDevices(){
+  if(!pairActive)return;
+  const dl=await api('misystem/devicelist');
+  pairCandidates=(dl.list||[]).filter(x=>x.online==1).map(x=>({
+    mac:normMac(x.mac),name:x.name||x.oname||x.mac,ip:(x.ip||[])[0]?.ip||'',randMac:isRandMac(x.mac)
+  })).filter(x=>x.mac&&!pairBaseline.has(x.mac));
+  renderAddBox();
+}
+async function approvePairDevice(mac,name){
+  const r=await api('xqnetwork/edit_device',{mac:normMac(mac),model:1,option:0,name:name||mac});
+  res(r);
+  if(r.code===0){pairApproved.add(normMac(mac));renderAddBox();}
+}
+async function stopPairingWindow(auto){
+  clearInterval(pairTickT);clearInterval(pairPollT);pairTickT=null;pairPollT=null;
+  pairActive=false;
+  const r=await api('xqnetwork/set_wifi_macfilter',{enable:1,model:1});
+  if(r.code===0){toast(auto?'✓ Hết 3 phút — đã tự động khoá lại Whitelist':'✓ Đã khoá lại Whitelist');}else{res(r);}
+  await loadDev();
 }
 async function rename(mac,old){const name=prompt('Tên mới',old);if(!name)return;res(await api('xqnetwork/edit_device',{mac:normMac(mac),name},true));loadDev();}
 

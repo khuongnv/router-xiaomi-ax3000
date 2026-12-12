@@ -69,6 +69,16 @@ void main() {
       expect(DeviceBlockService.normalizeMac(' aa:bb:cc:11:22:33 '), 'AA:BB:CC:11:22:33');
     });
 
+    test('parseAndFormatMac accepts common formats and rejects invalid input', () {
+      expect(DeviceBlockService.parseAndFormatMac('aa:bb:cc:11:22:33'), 'AA:BB:CC:11:22:33');
+      expect(DeviceBlockService.parseAndFormatMac('aa-bb-cc-11-22-33'), 'AA:BB:CC:11:22:33');
+      expect(DeviceBlockService.parseAndFormatMac('aabbcc112233'), 'AA:BB:CC:11:22:33');
+      expect(DeviceBlockService.parseAndFormatMac('aa.bb.cc.11.22.33'), 'AA:BB:CC:11:22:33');
+      expect(DeviceBlockService.parseAndFormatMac('ZZ:BB:CC:11:22:33'), isNull);
+      expect(DeviceBlockService.parseAndFormatMac('aa:bb:cc'), isNull);
+      expect(DeviceBlockService.parseAndFormatMac(''), isNull);
+    });
+
     test('isLocallyAdministeredMac detects randomized MACs via LAA bit', () {
       expect(DeviceBlockService.isLocallyAdministeredMac('02:11:22:33:44:55'), isTrue);
       expect(DeviceBlockService.isLocallyAdministeredMac('DA:A1:19:00:11:22'), isTrue);
@@ -257,6 +267,19 @@ void main() {
 
       await store.saveLastWhitelistMode(true);
       expect(await store.loadLastWhitelistMode(), isTrue);
+    });
+
+    test('saves and clears pairingExpiresAt safely', () async {
+      SharedPreferences.setMockInitialValues({});
+      const store = DeviceActivityStore();
+      expect(await store.loadPairingExpiresAt(), isNull);
+
+      final exp = DateTime(2026, 12, 12, 20, 15, 0);
+      await store.savePairingExpiresAt(exp);
+      expect(await store.loadPairingExpiresAt(), exp);
+
+      await store.savePairingExpiresAt(null);
+      expect(await store.loadPairingExpiresAt(), isNull);
     });
   });
 }

@@ -9,6 +9,7 @@ class DeviceActivityStore {
   static const _lastSeenKey = 'device_last_seen_v1';
   static const _hiddenKey = 'device_hidden_macs_v1';
   static const _lastWhitelistKey = 'device_last_whitelist_mode_v1';
+  static const _pairingExpiresKey = 'device_pairing_expires_at_ms_v1';
   static const _maxEntries = 500;
 
   static String _norm(String mac) => mac.trim().toUpperCase();
@@ -128,6 +129,30 @@ class DeviceActivityStore {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_lastWhitelistKey, isWhitelist);
+    } catch (_) {}
+  }
+
+  /// Đọc mốc hết hạn cửa sổ ghép nối Whitelist (nếu đang mở cửa tạm thời).
+  Future<DateTime?> loadPairingExpiresAt() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final ms = prefs.getInt(_pairingExpiresKey);
+      if (ms == null || ms <= 0) return null;
+      return DateTime.fromMillisecondsSinceEpoch(ms);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Lưu hoặc xoá mốc hết hạn cửa sổ ghép nối Whitelist (chống quên khoá khi tắt app).
+  Future<void> savePairingExpiresAt(DateTime? expiresAt) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (expiresAt == null) {
+        await prefs.remove(_pairingExpiresKey);
+      } else {
+        await prefs.setInt(_pairingExpiresKey, expiresAt.millisecondsSinceEpoch);
+      }
     } catch (_) {}
   }
 }
