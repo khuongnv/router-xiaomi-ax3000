@@ -2,7 +2,7 @@
 
 | Ngày | Tệp Nhật Ký | Nhiệm Vụ | Agent Chủ Trì | Trạng Thái |
 | :--- | :--- | :--- | :--- | :--- |
-| 2026-12-12 | [2026-12-12_release_v1_3_0.md](./2026-12-12_release_v1_3_0.md) | Phát hành phiên bản Mi Router AX3000 v1.3.0 (Android) | qa-release-specialist | 🔄 Đang tiến hành |
+| 2026-12-12 | [`2026-12-12_release_v1_3_0.md`](./2026-12-12_release_v1_3_0.md) | Phát hành phiên bản Mi Router AX3000 v1.3.0 (Android) | `qa-release-specialist` | ✅ Hoàn thành |
 | 2026-12-12 | [`2026-12-12_whitelist_add_new_device_pairing_and_manual_mac.md`](./2026-12-12_whitelist_add_new_device_pairing_and_manual_mac.md) | Thêm thiết bị mới ở chế độ Whitelist (Ghép nối nhanh 3 phút & Nhập MAC thủ công) | `router-api-specialist` | ✅ Hoàn thành |
 | 2026-12-12 | [`2026-12-12_release_v1_2_2.md`](./2026-12-12_release_v1_2_2.md) | Phát hành phiên bản Mi Router AX3000 v1.2.2 (Android — Signed Release) | `qa-release-specialist` | ✅ Hoàn thành |
 | 2026-12-12 | [`2026-12-12_fix_apk_signing_conflict.md`](./2026-12-12_fix_apk_signing_conflict.md) | Cấu hình Android Release Keystore cố định (Local & GitHub Actions) khắc phục xung đột cập nhật OTA | `qa-release-specialist` | ✅ Hoàn thành |
