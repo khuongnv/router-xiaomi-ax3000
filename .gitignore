@@ -5,14 +5,24 @@ Thumbs.db
 *.iml
 .vscode/
 
-# Python (web-app)
+# Python (web-app & backend)
 __pycache__/
 *.py[cod]
 .venv/
 venv/
+.pytest_cache/
 web-app/.env
+backend/.env
+backend/data/
+backend/.venv/
 
-# Flutter / Android / iOS (mobile-app)
+# Frontend (React + Vite)
+frontend/node_modules/
+frontend/dist/
+frontend/.env
+frontend/.env.local
+
+# Flutter / Android / iOS (mobile-app & mobile)
 mobile-app/.dart_tool/
 mobile-app/.flutter-plugins
 mobile-app/.flutter-plugins-dependencies
@@ -23,6 +33,17 @@ mobile-app/android/.kotlin/
 mobile-app/ios/Pods/
 mobile-app/ios/.symlinks/
 mobile-app/ios/Flutter/ephemeral/
+mobile/.dart_tool/
+mobile/.flutter-plugins
+mobile/.flutter-plugins-dependencies
+mobile/build/
+mobile/android/local.properties
+mobile/android/.gradle/
+mobile/android/.kotlin/
+mobile/android/key.properties
+mobile/ios/Pods/
+mobile/ios/.symlinks/
+mobile/ios/Flutter/ephemeral/
 **/build/
 
 # Release artifacts & packages

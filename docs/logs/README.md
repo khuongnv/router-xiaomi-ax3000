@@ -2,6 +2,12 @@
 
 | Ngày | Tệp Nhật Ký | Nhiệm Vụ | Agent Chủ Trì | Trạng Thái |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-14 | [`2026-12-14_release_v2_0_0.md`](./2026-12-14_release_v2_0_0.md) | Phát hành phiên bản Mi Wi-Fi Guard v2.0.0 (Backend 24/7, Web PWA & Native Flutter App) | `qa-release-specialist` | ✅ Hoàn thành |
+| 2026-12-14 | [`2026-12-14_mobile_github_self_update_ota.md`](./2026-12-14_mobile_github_self_update_ota.md) | Bổ sung tính năng tự cập nhật & cài đặt In-App OTA qua GitHub Releases cho Mi Wi-Fi Guard | `qa-release-specialist` | ✅ Hoàn thành |
+| 2026-12-14 | [`2026-12-14_native_flutter_biometric_app_v2.md`](./2026-12-14_native_flutter_biometric_app_v2.md) | Nâng cấp App Flutter native (Face ID/Vân tay, DB-First, Quản lý/Hàng chờ, Hẹn giờ 2g, QR Wi-Fi) | `flutter-ui-specialist` | ✅ Hoàn thành |
+| 2026-12-13 | [`2026-12-13_sqlite_db_first_drift_sync_and_operation_logs.md`](./2026-12-13_sqlite_db_first_drift_sync_and_operation_logs.md) | Kiến trúc SQLite DB-First, phát hiện sai lệch đồng bộ Router và bảng Lịch sử thao tác | `lead-architect` | ✅ Hoàn thành |
+| 2026-12-13 | [`2026-12-13_managed_pending_devices_and_timed_whitelist_web.md`](./2026-12-13_managed_pending_devices_and_timed_whitelist_web.md) | Cơ chế quản lý thiết bị (Đang quản lý / Hàng chờ), Rescan và Whitelist hẹn giờ đếm ngược trên Web | `lead-architect` | ✅ Hoàn thành |
+| 2026-12-13 | [`2026-12-13_mac_m1_backend_frontend_mobile_v2.md`](./2026-12-13_mac_m1_backend_frontend_mobile_v2.md) | Xây dựng Backend 24/7, Frontend React và Mobile Flutter quản lý thiết bị Wi-Fi | `lead-architect` | ✅ Hoàn thành |
 | 2026-12-12 | [`2026-12-12_release_v1_3_0.md`](./2026-12-12_release_v1_3_0.md) | Phát hành phiên bản Mi Router AX3000 v1.3.0 (Android) | `qa-release-specialist` | ✅ Hoàn thành |
 | 2026-12-12 | [`2026-12-12_whitelist_add_new_device_pairing_and_manual_mac.md`](./2026-12-12_whitelist_add_new_device_pairing_and_manual_mac.md) | Thêm thiết bị mới ở chế độ Whitelist (Ghép nối nhanh 3 phút & Nhập MAC thủ công) | `router-api-specialist` | ✅ Hoàn thành |
 | 2026-12-12 | [`2026-12-12_release_v1_2_2.md`](./2026-12-12_release_v1_2_2.md) | Phát hành phiên bản Mi Router AX3000 v1.2.2 (Android — Signed Release) | `qa-release-specialist` | ✅ Hoàn thành |

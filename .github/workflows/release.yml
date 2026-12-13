@@ -1,4 +1,4 @@
-name: Build & Release Mi Router App
+name: Build & Release Mi Wi-Fi Guard App
 
 on:
   push:
@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   verify:
-    name: Verify Web App & Flutter Tests
+    name: Verify Backend, Web App & Flutter Tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -21,8 +21,11 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Check Web App Python syntax
-        run: python -m py_compile web-app/router_client.py web-app/server.py web-app/tools/probe.py web-app/tools/scan.py
+      - name: Check Web App & Backend Python tests
+        run: |
+          python -m py_compile web-app/router_client.py web-app/server.py web-app/tools/probe.py web-app/tools/scan.py
+          pip install -q -r backend/requirements.txt pytest
+          pytest backend/tests -v
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
@@ -30,15 +33,15 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Flutter pub get, analyze & test
-        working-directory: mobile-app
+      - name: Flutter pub get, analyze & test (mobile)
+        working-directory: mobile
         run: |
           flutter pub get
           flutter analyze --no-fatal-infos
           flutter test
 
   build-android:
-    name: Build Android APK
+    name: Build Android Release APK (Mi Wi-Fi Guard)
     needs: verify
     runs-on: ubuntu-latest
     steps:
@@ -67,27 +70,28 @@ jobs:
             echo "::error::Thiếu Android Release Signing Secrets (ANDROID_KEYSTORE_BASE64, ANDROID_STORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD)."
             exit 1
           fi
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > mobile-app/android/app/upload-keystore.jks
-          cat > mobile-app/android/key.properties <<EOF
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > mobile/android/app/upload-keystore.jks
+          cat > mobile/android/key.properties <<EOF
           storePassword=${ANDROID_STORE_PASSWORD}
           keyPassword=${ANDROID_KEY_PASSWORD}
           keyAlias=${ANDROID_KEY_ALIAS}
           storeFile=upload-keystore.jks
           EOF
 
-      - name: Build Android Release APK
-        working-directory: mobile-app
+      - name: Build Android Release APKs (Universal & Split)
+        working-directory: mobile
         run: |
           flutter pub get
           flutter build apk --release
+          flutter build apk --release --split-per-abi
 
       - name: Verify APK Release Signature
         run: |
           APKSIGNER=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1)
           if [ -n "$APKSIGNER" ]; then
-            CERT_OUT=$("$APKSIGNER" verify --print-certs mobile-app/build/app/outputs/flutter-apk/app-release.apk)
+            CERT_OUT=$("$APKSIGNER" verify --print-certs mobile/build/app/outputs/flutter-apk/app-release.apk)
           else
-            CERT_OUT=$(keytool -printcert -jarfile mobile-app/build/app/outputs/flutter-apk/app-release.apk)
+            CERT_OUT=$(keytool -printcert -jarfile mobile/build/app/outputs/flutter-apk/app-release.apk)
           fi
           echo "$CERT_OUT" | grep -E "certificate DN:|SHA-256|Owner:|SHA256:" || echo "$CERT_OUT"
           if echo "$CERT_OUT" | grep -q "CN=Android Debug"; then
@@ -95,13 +99,14 @@ jobs:
             exit 1
           fi
 
-      - name: Stage APK artifact
+      - name: Stage APK artifacts
         run: |
           TAG="${GITHUB_REF_NAME}"
           mkdir -p release-artifacts
-          cp mobile-app/build/app/outputs/flutter-apk/app-release.apk "release-artifacts/MiRouter-${TAG}.apk"
+          cp mobile/build/app/outputs/flutter-apk/app-release.apk "release-artifacts/MiWifiGuard-${TAG}.apk"
+          cp mobile/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "release-artifacts/MiWifiGuard-${TAG}-arm64-v8a.apk"
 
-      - name: Upload Android APK artifact
+      - name: Upload Android APK artifacts
         uses: actions/upload-artifact@v4
         with:
           name: android-apk
@@ -121,7 +126,7 @@ jobs:
           cache: true
 
       - name: Build iOS Release (No Codesign)
-        working-directory: mobile-app
+        working-directory: mobile
         run: |
           flutter pub get
           flutter build ios --release --no-codesign
@@ -130,8 +135,8 @@ jobs:
         run: |
           TAG="${GITHUB_REF_NAME}"
           mkdir -p release-artifacts Payload
-          cp -r mobile-app/build/ios/iphoneos/Runner.app Payload/Runner.app
-          zip -qry "release-artifacts/MiRouter-${TAG}-ios-unsigned.ipa" Payload
+          cp -r mobile/build/ios/iphoneos/Runner.app Payload/Runner.app
+          zip -qry "release-artifacts/MiWifiGuard-${TAG}-ios-unsigned.ipa" Payload
 
       - name: Upload iOS IPA artifact
         uses: actions/upload-artifact@v4

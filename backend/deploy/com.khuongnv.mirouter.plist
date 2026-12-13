@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.khuongnv.mirouter</string>
+
+    <key>WorkingDirectory</key>
+    <string>/Users/khuongnv/services/mi-router-ax3000/backend</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/khuongnv/services/mi-router-ax3000/backend/.venv/bin/uvicorn</string>
+        <string>app.main:app</string>
+        <string>--host</string>
+        <string>0.0.0.0</string>
+        <string>--port</string>
+        <string>8088</string>
+    </array>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+        <key>PYTHONUNBUFFERED</key>
+        <string>1</string>
+    </dict>
+
+    <key>RunAtLoad</key>
+    <true/>
+
+    <key>KeepAlive</key>
+    <true/>
+
+    <key>ThrottleInterval</key>
+    <integer>5</integer>
+
+    <key>StandardOutPath</key>
+    <string>/Users/khuongnv/Library/Logs/mi-router-backend.log</string>
+
+    <key>StandardErrorPath</key>
+    <string>/Users/khuongnv/Library/Logs/mi-router-backend.err.log</string>
+</dict>
+</plist>

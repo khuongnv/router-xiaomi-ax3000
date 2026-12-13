@@ -1,0 +1,5 @@
+# Mẫu cấu hình ký Android Release APK (sao chép thành key.properties — KHÔNG commit file thật)
+storePassword=REPLACE_WITH_STRONG_PASSWORD
+keyPassword=REPLACE_WITH_STRONG_PASSWORD
+keyAlias=mirouter
+storeFile=upload-keystore.jks
