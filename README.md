@@ -181,22 +181,16 @@ flutter test
 
 ---
 
-## 🔄 Quy Trình Phát Hành Tự Động (CI/CD & OTA)
+## 🔄 Quy Trình Phát Hành Nhanh (Local Build + GitHub Releases OTA)
 
-Dự án tích hợp GitHub Actions tại [`.github/workflows/release.yml`](.github/workflows/release.yml). Để phát hành bản cập nhật mới cho toàn bộ thiết bị đang cài app:
+Thay vì chờ GitHub Actions biên dịch mất ~8 phút mỗi lần, dự án ưu tiên build **Signed Release APK** trực tiếp trên máy cục bộ (~45 giây) và đẩy thẳng lên GitHub Releases qua `gh` CLI (workflow [`.github/workflows/release.yml`](.github/workflows/release.yml) được giữ ở chế độ chạy thủ công `workflow_dispatch` khi cần build iOS IPA trên runner macOS):
 
-1. Tăng số phiên bản SemVer trong `mobile/pubspec.yaml` (ví dụ `2.0.0+2` → `2.0.1+3`).
-2. Commit thay đổi và đẩy Git Tag `vX.Y.Z`:
-   ```bash
-   git tag -a v2.0.1 -m "Release Mi Wi-Fi Guard v2.0.1"
-   git push origin main
-   git push origin v2.0.1
+1. Tăng số phiên bản SemVer trong `mobile/pubspec.yaml` (ví dụ `2.0.0+2` → `2.0.1+3`), commit và push `main` + tag `v2.0.1`.
+2. Chạy 1 lệnh phát hành cục bộ (tự chạy `flutter test`, build `--split-per-abi`, xác minh chữ ký `apksigner` không phải debug, và upload trực tiếp lên GitHub Releases):
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File mobile/scripts/release_local.ps1 -Notes "Mô tả bản cập nhật"
    ```
-3. GitHub Actions tự động thực hiện 4 bước:
-   - `verify`: Kiểm tra `web-app/` (`py_compile`), chạy `pytest backend/tests`, `flutter analyze` & `flutter test` (`mobile/`).
-   - `build-android`: Giải mã Release Keystore từ GitHub Secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_STORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`), biên dịch APK universal + `arm64-v8a` và **xác minh chữ ký không phải debug cert**.
-   - `build-ios`: Biên dịch `MiWifiGuard-vX.Y.Z-ios-unsigned.ipa` trên `macos-latest`.
-   - `release`: Xuất bản GitHub Release mới kèm toàn bộ artifacts. Ứng dụng trên điện thoại sẽ tự phát hiện bản mới và cho phép cập nhật 1 chạm.
+3. Ứng dụng trên điện thoại sẽ tự phát hiện bản mới tại **Wi-Fi → Cập nhật ứng dụng**, chọn đúng gói APK theo ABI (`arm64-v8a` ~20 MB) và tự cài đè trong 1 chạm.
 
 ---
 
