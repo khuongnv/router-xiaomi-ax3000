@@ -113,7 +113,7 @@ void main() {
     expect(x86Pick?['name'], 'MiWifiGuard-v2.0.1.apk');
   });
 
-  testWidgets('LoginScreen renders default HTTPS server URL and login button', (tester) async {
+  testWidgets('LoginScreen renders hero app logo and password-only login form', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
         theme: buildAppTheme(),
@@ -121,7 +121,10 @@ void main() {
       ),
     );
     expect(find.text('Mi Wi-Fi Guard'), findsOneWidget);
+    expect(find.text('Mật khẩu quản trị'), findsOneWidget);
     expect(find.text('Đăng nhập'), findsOneWidget);
-    expect(find.text(SessionStore.defaultServerUrl), findsOneWidget);
+    expect(find.byType(Image), findsOneWidget);
+    expect(find.byType(TextField), findsOneWidget);
+    expect(find.text(SessionStore.defaultServerUrl), findsNothing);
   });
 }

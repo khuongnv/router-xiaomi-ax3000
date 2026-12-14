@@ -2,6 +2,8 @@
 
 | Ngày | Tệp Nhật Ký | Nhiệm Vụ | Agent Chủ Trì | Trạng Thái |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-14 | [`2026-12-14_release_v2_0_1.md`](./2026-12-14_release_v2_0_1.md) | Phát hành phiên bản Mi Wi-Fi Guard v2.0.1 (UI Liquid Glass, Tab Wi-Fi gom Bảo mật/OTA & Login tối giản) | `qa-release-specialist` | ✅ Hoàn thành |
+| 2026-12-14 | [`2026-12-14_mobile_v2_ui_polish_and_wifi_settings.md`](./2026-12-14_mobile_v2_ui_polish_and_wifi_settings.md) | Tinh chỉnh chuẩn style Liquid Glass, căn giữa 2 tab dock và gom Bảo mật/Cập nhật vào tab Wi-Fi | `flutter-ui-specialist` | ✅ Hoàn thành |
 | 2026-12-14 | [`2026-12-14_release_v2_0_0.md`](./2026-12-14_release_v2_0_0.md) | Phát hành phiên bản Mi Wi-Fi Guard v2.0.0 (Backend 24/7, Web PWA & Native Flutter App) | `qa-release-specialist` | ✅ Hoàn thành |
 | 2026-12-14 | [`2026-12-14_mobile_github_self_update_ota.md`](./2026-12-14_mobile_github_self_update_ota.md) | Bổ sung tính năng tự cập nhật & cài đặt In-App OTA qua GitHub Releases cho Mi Wi-Fi Guard | `qa-release-specialist` | ✅ Hoàn thành |
 | 2026-12-14 | [`2026-12-14_native_flutter_biometric_app_v2.md`](./2026-12-14_native_flutter_biometric_app_v2.md) | Nâng cấp App Flutter native (Face ID/Vân tay, DB-First, Quản lý/Hàng chờ, Hẹn giờ 2g, QR Wi-Fi) | `flutter-ui-specialist` | ✅ Hoàn thành |

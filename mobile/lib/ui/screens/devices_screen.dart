@@ -7,33 +7,21 @@ import '../../core/theme/app_colors.dart';
 import '../../core/utils/formatters.dart';
 import '../../data/api/backend_api.dart';
 import '../../data/models/device_models.dart';
-import '../../data/security/biometric_service.dart';
-import '../../data/storage/session_store.dart';
-import '../../data/update/update_service.dart';
 import '../widgets/access_sheets.dart';
 import '../widgets/device_history_sheet.dart';
 import '../widgets/feedback.dart';
+import '../widgets/floating_glass_nav_bar.dart';
 import '../widgets/glass_card.dart';
 import '../widgets/pairing_qr_sheet.dart';
-import '../widgets/update_sheet.dart';
 
 enum _MainTab { managed, pending, logs }
 
 enum _ManagedFilter { all, online, timed, blocked }
 
 class DevicesScreen extends StatefulWidget {
-  const DevicesScreen({
-    super.key,
-    required this.api,
-    required this.store,
-    required this.biometric,
-    required this.onLogout,
-  });
+  const DevicesScreen({super.key, required this.api});
 
   final BackendApi api;
-  final SessionStore store;
-  final BiometricService biometric;
-  final VoidCallback onLogout;
 
   @override
   State<DevicesScreen> createState() => _DevicesScreenState();
@@ -55,16 +43,6 @@ class _DevicesScreenState extends State<DevicesScreen> {
   final _searchCtrl = TextEditingController();
   String _query = '';
 
-  bool _biometricSupported = false;
-  bool _biometricEnabled = true;
-  String _biometricLabel = 'Face ID / Vân tay';
-
-  final _updater = const UpdateService();
-  String _appVersion = '';
-  AppRelease? _availableUpdate;
-  bool _checkingUpdate = false;
-  bool _updateBannerDismissed = false;
-
   Timer? _clockTimer;
   Timer? _autoSyncTimer;
   DateTime _now = DateTime.now();
@@ -73,8 +51,6 @@ class _DevicesScreenState extends State<DevicesScreen> {
   @override
   void initState() {
     super.initState();
-    _initBiometricState();
-    _initUpdaterState();
     _loadInitialDbThenSync();
     _clockTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
@@ -95,57 +71,6 @@ class _DevicesScreenState extends State<DevicesScreen> {
     _autoSyncTimer?.cancel();
     _searchCtrl.dispose();
     super.dispose();
-  }
-
-  Future<void> _initBiometricState() async {
-    final supported = await widget.biometric.isDeviceSupported();
-    final enabled = await widget.store.isBiometricLockEnabled();
-    final label = await widget.biometric.getLabel();
-    if (!mounted) return;
-    setState(() {
-      _biometricSupported = supported;
-      _biometricEnabled = enabled;
-      _biometricLabel = label;
-    });
-  }
-
-  Future<void> _initUpdaterState() async {
-    try {
-      final v = await _updater.currentVersion();
-      if (mounted) setState(() => _appVersion = v);
-    } catch (_) {}
-    await _checkAppUpdate(silent: true);
-  }
-
-  Future<void> _checkAppUpdate({required bool silent}) async {
-    if (_checkingUpdate) return;
-    if (mounted) setState(() => _checkingUpdate = true);
-    try {
-      final rel = await _updater.checkForUpdate();
-      if (!mounted) return;
-      setState(() {
-        _availableUpdate = rel;
-        if (rel != null) _updateBannerDismissed = false;
-      });
-      if (!silent) {
-        if (rel != null) {
-          await showAppUpdateSheet(
-            context,
-            updater: _updater,
-            currentVersion: _appVersion.isEmpty ? '2.0.0' : _appVersion,
-            release: rel,
-          );
-        } else {
-          showMessage(context, 'Bạn đang dùng phiên bản mới nhất (${_appVersion.isEmpty ? '2.0.0' : 'v$_appVersion'}).');
-        }
-      }
-    } catch (e) {
-      if (!silent && mounted) {
-        showMessage(context, 'Không kiểm tra được cập nhật: $e');
-      }
-    } finally {
-      if (mounted) setState(() => _checkingUpdate = false);
-    }
   }
 
   void _checkExpiredTimers(DateTime now) {
@@ -437,7 +362,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
     );
   }
 
-  Future<void> _handleOverflowAction(String action) async {
+  Future<void> _handleDeviceMenuAction(String action) async {
     final diag = _snapshot?.diagnostics;
     switch (action) {
       case 'manual':
@@ -473,92 +398,6 @@ class _DevicesScreenState extends State<DevicesScreen> {
           if (mounted) showMessage(context, e.toString());
         }
         break;
-      case 'biometric':
-        if (!_biometricSupported) {
-          showMessage(context, 'Thiết bị này chưa cài đặt Face ID / Vân tay / Mã PIN.');
-          return;
-        }
-        final next = !_biometricEnabled;
-        if (next) {
-          final ok = await widget.biometric.authenticate(reason: 'Xác nhận bật khóa $_biometricLabel');
-          if (!ok || !mounted) return;
-        }
-        await widget.store.setBiometricLockEnabled(next);
-        if (!mounted) return;
-        setState(() => _biometricEnabled = next);
-        showMessage(context, next ? 'Đã bật khóa $_biometricLabel.' : 'Đã tắt khóa $_biometricLabel.');
-        break;
-      case 'change_pwd':
-        await _showChangePasswordDialog();
-        break;
-      case 'update':
-        if (_availableUpdate != null) {
-          await showAppUpdateSheet(
-            context,
-            updater: _updater,
-            currentVersion: _appVersion.isEmpty ? '2.0.0' : _appVersion,
-            release: _availableUpdate!,
-          );
-        } else {
-          await _checkAppUpdate(silent: false);
-        }
-        break;
-      case 'logout':
-        final ok = await confirmAction(
-          context,
-          title: 'Đăng xuất tài khoản?',
-          message: 'Bạn sẽ cần nhập lại mật khẩu cho phiên đăng nhập tiếp theo.',
-          confirmLabel: 'Đăng xuất',
-          destructive: true,
-        );
-        if (ok && mounted) widget.onLogout();
-        break;
-    }
-  }
-
-  Future<void> _showChangePasswordDialog() async {
-    final curCtrl = TextEditingController();
-    final newCtrl = TextEditingController();
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Đổi mật khẩu đăng nhập', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: curCtrl,
-              obscureText: true,
-              decoration: const InputDecoration(labelText: 'Mật khẩu hiện tại'),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: newCtrl,
-              obscureText: true,
-              decoration: const InputDecoration(labelText: 'Mật khẩu mới (≥ 6 ký tự)'),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Hủy')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Cập nhật')),
-        ],
-      ),
-    );
-    final cur = curCtrl.text;
-    final nxt = newCtrl.text;
-    curCtrl.dispose();
-    newCtrl.dispose();
-    if (ok != true) return;
-    if (nxt.length < 6) {
-      if (mounted) showMessage(context, 'Mật khẩu mới cần ít nhất 6 ký tự.');
-      return;
-    }
-    try {
-      final msg = await widget.api.changePassword(cur, nxt);
-      if (mounted) showMessage(context, msg);
-    } catch (e) {
-      if (mounted) showMessage(context, e.toString());
     }
   }
 
@@ -618,17 +457,152 @@ class _DevicesScreenState extends State<DevicesScreen> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.16),
+        color: color.withValues(alpha: 0.14),
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: color.withValues(alpha: 0.45), width: 0.75),
+        border: Border.all(color: color.withValues(alpha: 0.4), width: 0.75),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(width: 7, height: 7, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+          Container(width: 6.5, height: 6.5, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
           const SizedBox(width: 6),
           Text(label, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: color)),
         ],
+      ),
+    );
+  }
+
+  Widget _buildSegmentedTabs(DevicesSnapshot? snap) {
+    final labels = [
+      'Quản lý (${snap?.managedCount ?? 0})',
+      'Hàng chờ (${snap?.pendingCount ?? 0})',
+      'Nhật ký',
+    ];
+    final currentIdx = _tab.index;
+    return Container(
+      height: 42,
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: AppColors.glass,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: AppColors.rim, width: 0.75),
+      ),
+      child: LayoutBuilder(
+        builder: (context, c) {
+          final w = c.maxWidth / labels.length;
+          return Stack(
+            children: [
+              AnimatedPositioned(
+                duration: const Duration(milliseconds: 320),
+                curve: Curves.easeOutBack,
+                left: currentIdx * w,
+                top: 0,
+                bottom: 0,
+                width: w,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: AppColors.pill,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: Colors.white.withValues(alpha: 0.14), width: 0.75),
+                  ),
+                ),
+              ),
+              Positioned.fill(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = 0; i < labels.length; i++)
+                      Expanded(
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () {
+                            final target = _MainTab.values[i];
+                            if (_tab != target) {
+                              HapticFeedback.selectionClick();
+                              setState(() => _tab = target);
+                              if (target == _MainTab.logs && _operations.isEmpty) {
+                                _loadOperations();
+                              }
+                            }
+                          },
+                          child: Center(
+                            child: Text(
+                              labels[i],
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: i == currentIdx ? FontWeight.w700 : FontWeight.w500,
+                                color: i == currentIdx ? AppColors.textPrimary : AppColors.textSecondary,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _filterPill(String label, _ManagedFilter f) {
+    final selected = _filter == f;
+    return GestureDetector(
+      onTap: () {
+        HapticFeedback.selectionClick();
+        setState(() => _filter = f);
+      },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
+        decoration: BoxDecoration(
+          color: selected ? AppColors.accent.withValues(alpha: 0.22) : AppColors.glass,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(
+            color: selected ? AppColors.accent.withValues(alpha: 0.6) : AppColors.rim,
+            width: 0.75,
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 12.5,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            color: selected ? AppColors.textPrimary : AppColors.textSecondary,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _tintedPillAction({
+    required String label,
+    required Color color,
+    required VoidCallback? onTap,
+    bool loading = false,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        height: 34,
+        constraints: const BoxConstraints(minWidth: 56),
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.16),
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: color.withValues(alpha: 0.45), width: 0.75),
+        ),
+        alignment: Alignment.center,
+        child: loading
+            ? SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: color))
+            : Text(
+                label,
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: color),
+              ),
       ),
     );
   }
@@ -681,11 +655,11 @@ class _DevicesScreenState extends State<DevicesScreen> {
     }
 
     return GlassCard(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 12),
       margin: const EdgeInsets.only(bottom: 10),
       borderColor: d.hasDiscrepancy
           ? AppColors.warn.withValues(alpha: 0.55)
-          : (d.isManaged && !allowed ? AppColors.bad.withValues(alpha: 0.32) : null),
+          : (d.isManaged && !allowed ? AppColors.bad.withValues(alpha: 0.3) : null),
       onTap: () => _openDetailSheet(d),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
@@ -694,11 +668,11 @@ class _DevicesScreenState extends State<DevicesScreen> {
             width: 38,
             height: 38,
             decoration: BoxDecoration(
-              color: statusColor.withValues(alpha: 0.15),
+              color: statusColor.withValues(alpha: 0.14),
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: statusColor.withValues(alpha: 0.35), width: 0.75),
+              border: Border.all(color: statusColor.withValues(alpha: 0.32), width: 0.75),
             ),
-            child: Icon(statusIcon, color: statusColor, size: 20),
+            child: Icon(statusIcon, color: statusColor, size: 19),
           ),
           const SizedBox(width: 11),
           Expanded(
@@ -723,59 +697,45 @@ class _DevicesScreenState extends State<DevicesScreen> {
           ),
           const SizedBox(width: 8),
           if (d.isManaged) ...[
-            SizedBox(
-              width: 34,
-              height: 34,
-              child: IconButton(
-                padding: EdgeInsets.zero,
-                tooltip: hasTimer ? 'Gia hạn hẹn giờ' : 'Hẹn giờ 2g',
-                style: IconButton.styleFrom(
-                  backgroundColor: AppColors.warn.withValues(alpha: 0.14),
-                  foregroundColor: const Color(0xFFFFD166),
-                  side: BorderSide(color: AppColors.warn.withValues(alpha: 0.4), width: 0.75),
+            GestureDetector(
+              onTap: busy ? null : () => _openTimer(d),
+              child: Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: AppColors.warn.withValues(alpha: 0.14),
+                  shape: BoxShape.circle,
+                  border: Border.all(color: AppColors.warn.withValues(alpha: 0.4), width: 0.75),
                 ),
-                onPressed: busy ? null : () => _openTimer(d),
-                icon: const Icon(Icons.timer_outlined, size: 17),
+                child: const Icon(Icons.timer_outlined, size: 17, color: Color(0xFFFFD166)),
               ),
             ),
             const SizedBox(width: 6),
-            SizedBox(
-              height: 34,
-              child: FilledButton(
-                style: FilledButton.styleFrom(
-                  backgroundColor: allowed ? AppColors.bad.withValues(alpha: 0.88) : AppColors.good,
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  minimumSize: const Size(56, 34),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                onPressed: busy ? null : () => _togglePolicy(d, allowed ? 'blocked' : 'permanent'),
-                child: busy
-                    ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
-                    : Text(allowed ? 'Chặn' : 'Mở', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
-              ),
+            _tintedPillAction(
+              label: allowed ? 'Chặn' : 'Mở',
+              color: allowed ? AppColors.bad : AppColors.good,
+              loading: busy,
+              onTap: busy ? null : () => _togglePolicy(d, allowed ? 'blocked' : 'permanent'),
             ),
           ] else ...[
-            SizedBox(
-              height: 34,
-              child: FilledButton(
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.good,
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  minimumSize: const Size(64, 34),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                onPressed: busy ? null : () => _openApprove(d),
-                child: const Text('Quản lý', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
-              ),
+            _tintedPillAction(
+              label: 'Quản lý',
+              color: AppColors.good,
+              loading: busy,
+              onTap: busy ? null : () => _openApprove(d),
             ),
-            const SizedBox(width: 4),
-            SizedBox(
-              width: 34,
-              height: 34,
-              child: IconButton(
-                padding: EdgeInsets.zero,
-                onPressed: busy ? null : () => _deleteDevice(d),
-                icon: const Icon(Icons.delete_outline_rounded, size: 18, color: AppColors.bad),
+            const SizedBox(width: 6),
+            GestureDetector(
+              onTap: busy ? null : () => _deleteDevice(d),
+              child: Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: AppColors.bad.withValues(alpha: 0.12),
+                  shape: BoxShape.circle,
+                  border: Border.all(color: AppColors.bad.withValues(alpha: 0.35), width: 0.75),
+                ),
+                child: const Icon(Icons.delete_outline_rounded, size: 17, color: AppColors.bad),
               ),
             ),
           ],
@@ -806,9 +766,9 @@ class _DevicesScreenState extends State<DevicesScreen> {
             }
           },
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 120),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
             children: [
-              // Header
+              // Clean Apple Header
               Row(
                 children: [
                   const Expanded(
@@ -822,67 +782,52 @@ class _DevicesScreenState extends State<DevicesScreen> {
               ),
               const SizedBox(height: 12),
 
-              // Primary Actions Row: Ghép nối + QR, Rescan, and ⋯ overflow
+              // Primary Actions Row: Ghép nối + QR, Rescan, and clean Device-only ⋯ menu
               Row(
                 children: [
                   Expanded(
-                    child: FilledButton.icon(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: pairing?.active == true ? AppColors.warn : AppColors.accent,
-                        foregroundColor: pairing?.active == true ? Colors.black : Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 11),
-                      ),
-                      onPressed: _openPairing,
-                      icon: Icon(pairing?.active == true ? Icons.qr_code_2_rounded : Icons.add_link_rounded, size: 18),
-                      label: Text(
-                        pairing?.active == true ? 'Đang mở QR' : 'Ghép nối + QR',
-                        style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+                    child: SizedBox(
+                      height: 42,
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: pairing?.active == true ? AppColors.warn : AppColors.accent,
+                          foregroundColor: pairing?.active == true ? Colors.black : Colors.white,
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                        ),
+                        onPressed: _openPairing,
+                        icon: Icon(
+                          pairing?.active == true ? Icons.qr_code_2_rounded : Icons.add_link_rounded,
+                          size: 18,
+                        ),
+                        label: Text(pairing?.active == true ? 'Đang mở QR' : 'Ghép nối + QR'),
                       ),
                     ),
                   ),
                   const SizedBox(width: 8),
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                  SizedBox(
+                    height: 42,
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 14)),
+                      onPressed: _rescanning ? null : _rescan,
+                      icon: _rescanning
+                          ? const SizedBox(width: 15, height: 15, child: CircularProgressIndicator(strokeWidth: 2))
+                          : const Icon(Icons.radar_rounded, size: 18),
+                      label: const Text('Rescan'),
                     ),
-                    onPressed: _rescanning ? null : _rescan,
-                    icon: _rescanning
-                        ? const SizedBox(width: 15, height: 15, child: CircularProgressIndicator(strokeWidth: 2))
-                        : const Icon(Icons.radar_rounded, size: 18),
-                    label: const Text('Rescan', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
                   ),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: 8),
                   PopupMenuButton<String>(
-                    onSelected: _handleOverflowAction,
-                    color: const Color(0xFF1C1C1E),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                      side: const BorderSide(color: AppColors.rim, width: 0.75),
-                    ),
-                    icon: Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        Container(
-                          width: 40,
-                          height: 40,
-                          decoration: BoxDecoration(
-                            color: AppColors.glass,
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(color: AppColors.rim, width: 0.75),
-                          ),
-                          child: const Icon(Icons.more_horiz_rounded, size: 20),
-                        ),
-                        if (_availableUpdate != null)
-                          Positioned(
-                            top: 1,
-                            right: 1,
-                            child: Container(
-                              width: 10,
-                              height: 10,
-                              decoration: const BoxDecoration(color: AppColors.accent, shape: BoxShape.circle),
-                            ),
-                          ),
-                      ],
+                    onSelected: _handleDeviceMenuAction,
+                    padding: EdgeInsets.zero,
+                    child: Container(
+                      width: 42,
+                      height: 42,
+                      decoration: BoxDecoration(
+                        color: AppColors.glass,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: AppColors.rim, width: 0.75),
+                      ),
+                      child: const Icon(Icons.more_horiz_rounded, size: 20),
                     ),
                     itemBuilder: (_) => [
                       const PopupMenuItem(
@@ -913,134 +858,17 @@ class _DevicesScreenState extends State<DevicesScreen> {
                             title: Text('Khôi phục ${snap!.deletedCount} máy đã xóa'),
                           ),
                         ),
-                      const PopupMenuDivider(),
-                      PopupMenuItem(
-                        value: 'biometric',
-                        child: ListTile(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          leading: Icon(
-                            _biometricEnabled ? Icons.fingerprint_rounded : Icons.lock_open_rounded,
-                            size: 19,
-                            color: _biometricEnabled ? AppColors.good : AppColors.textSecondary,
-                          ),
-                          title: Text('Khóa $_biometricLabel'),
-                          subtitle: Text(
-                            _biometricSupported ? (_biometricEnabled ? 'Đang bật' : 'Đang tắt') : 'Chưa hỗ trợ',
-                            style: const TextStyle(fontSize: 11.5),
-                          ),
-                        ),
-                      ),
-                      const PopupMenuItem(
-                        value: 'change_pwd',
-                        child: ListTile(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          leading: Icon(Icons.password_rounded, size: 19),
-                          title: Text('Đổi mật khẩu'),
-                        ),
-                      ),
-                      PopupMenuItem(
-                        value: 'update',
-                        child: ListTile(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          leading: Icon(
-                            Icons.system_update_rounded,
-                            size: 19,
-                            color: _availableUpdate != null ? AppColors.accent : null,
-                          ),
-                          title: Text(
-                            _availableUpdate != null ? 'Cập nhật v${_availableUpdate!.version}' : 'Kiểm tra cập nhật',
-                            style: TextStyle(color: _availableUpdate != null ? AppColors.accent : null),
-                          ),
-                          subtitle: Text(
-                            _checkingUpdate
-                                ? 'Đang kiểm tra GitHub...'
-                                : (_appVersion.isEmpty ? 'GitHub Releases' : 'Hiện tại: v$_appVersion'),
-                            style: const TextStyle(fontSize: 11.5),
-                          ),
-                        ),
-                      ),
-                      const PopupMenuItem(
-                        value: 'logout',
-                        child: ListTile(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          leading: Icon(Icons.logout_rounded, size: 19, color: AppColors.bad),
-                          title: Text('Đăng xuất', style: TextStyle(color: AppColors.bad)),
-                        ),
-                      ),
                     ],
                   ),
                 ],
               ),
 
-              // App Update Available Banner (GitHub Releases)
-              if (_availableUpdate != null && !_updateBannerDismissed) ...[
-                const SizedBox(height: 12),
-                GlassCard(
-                  padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
-                  margin: EdgeInsets.zero,
-                  borderColor: AppColors.accent.withValues(alpha: 0.6),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 34,
-                        height: 34,
-                        decoration: BoxDecoration(
-                          color: AppColors.accent.withValues(alpha: 0.18),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: const Icon(Icons.system_update_rounded, color: AppColors.accent, size: 19),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Có bản cập nhật v${_availableUpdate!.version}',
-                              style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
-                            ),
-                            const Text(
-                              'Tải & tự cài đặt trực tiếp từ GitHub Releases',
-                              style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
-                            ),
-                          ],
-                        ),
-                      ),
-                      FilledButton(
-                        style: FilledButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                          minimumSize: const Size(0, 32),
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                        onPressed: () => showAppUpdateSheet(
-                          context,
-                          updater: _updater,
-                          currentVersion: _appVersion.isEmpty ? '2.0.0' : _appVersion,
-                          release: _availableUpdate!,
-                        ),
-                        child: const Text('Cập nhật', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
-                      ),
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                        icon: const Icon(Icons.close_rounded, size: 17, color: AppColors.textSecondary),
-                        onPressed: () => setState(() => _updateBannerDismissed = true),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-
               // Active Pairing Banner
               if (pairing != null && pairing.active) ...[
                 const SizedBox(height: 12),
                 GlassCard(
-                  padding: const EdgeInsets.all(13),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  margin: EdgeInsets.zero,
                   borderColor: AppColors.warn.withValues(alpha: 0.6),
                   child: Row(
                     children: [
@@ -1073,6 +901,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
                 const SizedBox(height: 10),
                 GlassCard(
                   padding: const EdgeInsets.all(14),
+                  margin: EdgeInsets.zero,
                   borderColor: AppColors.warn.withValues(alpha: 0.65),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1127,25 +956,8 @@ class _DevicesScreenState extends State<DevicesScreen> {
                 ),
               ],
 
-              const SizedBox(height: 12),
-
-              // 3 Sub-tabs: Quản lý | Hàng chờ | Nhật ký
-              Container(
-                padding: const EdgeInsets.all(4),
-                decoration: BoxDecoration(
-                  color: AppColors.glass,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: AppColors.rim, width: 0.75),
-                ),
-                child: Row(
-                  children: [
-                    _mainTabButton('Quản lý (${snap?.managedCount ?? 0})', _MainTab.managed),
-                    _mainTabButton('Hàng chờ (${snap?.pendingCount ?? 0})', _MainTab.pending),
-                    _mainTabButton('Nhật ký', _MainTab.logs),
-                  ],
-                ),
-              ),
-
+              const SizedBox(height: 14),
+              _buildSegmentedTabs(snap),
               const SizedBox(height: 12),
 
               if (_tab != _MainTab.logs) ...[
@@ -1155,6 +967,19 @@ class _DevicesScreenState extends State<DevicesScreen> {
                   decoration: InputDecoration(
                     hintText: 'Tìm tên thiết bị, MAC, IP...',
                     isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(999),
+                      borderSide: const BorderSide(color: AppColors.rim, width: 0.75),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(999),
+                      borderSide: const BorderSide(color: AppColors.rim, width: 0.75),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(999),
+                      borderSide: const BorderSide(color: AppColors.accent, width: 1),
+                    ),
                     prefixIcon: const Icon(Icons.search_rounded, size: 19),
                     suffixIcon: _query.isNotEmpty
                         ? IconButton(
@@ -1173,13 +998,13 @@ class _DevicesScreenState extends State<DevicesScreen> {
                     scrollDirection: Axis.horizontal,
                     child: Row(
                       children: [
-                        _filterChip('Tất cả', _ManagedFilter.all),
-                        const SizedBox(width: 6),
-                        _filterChip('Online', _ManagedFilter.online),
-                        const SizedBox(width: 6),
-                        _filterChip('Hẹn giờ (${snap?.timedCount ?? 0})', _ManagedFilter.timed),
-                        const SizedBox(width: 6),
-                        _filterChip('Đang chặn', _ManagedFilter.blocked),
+                        _filterPill('Tất cả', _ManagedFilter.all),
+                        const SizedBox(width: 7),
+                        _filterPill('Online', _ManagedFilter.online),
+                        const SizedBox(width: 7),
+                        _filterPill('Hẹn giờ (${snap?.timedCount ?? 0})', _ManagedFilter.timed),
+                        const SizedBox(width: 7),
+                        _filterPill('Đang chặn', _ManagedFilter.blocked),
                       ],
                     ),
                   ),
@@ -1222,58 +1047,12 @@ class _DevicesScreenState extends State<DevicesScreen> {
                 )
               else
                 for (final d in items) _buildDeviceCard(d, isWl),
+
+              kDockSpacer,
             ],
           ),
         ),
       ),
-    );
-  }
-
-  Widget _mainTabButton(String label, _MainTab tab) {
-    final active = _tab == tab;
-    return Expanded(
-      child: GestureDetector(
-        onTap: () {
-          HapticFeedback.selectionClick();
-          setState(() => _tab = tab);
-          if (tab == _MainTab.logs && _operations.isEmpty) {
-            _loadOperations();
-          }
-        },
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          padding: const EdgeInsets.symmetric(vertical: 9),
-          decoration: BoxDecoration(
-            color: active ? AppColors.accent.withValues(alpha: 0.24) : Colors.transparent,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          alignment: Alignment.center,
-          child: Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 12.5,
-              fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-              color: active ? AppColors.textPrimary : AppColors.textSecondary,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _filterChip(String label, _ManagedFilter f) {
-    final selected = _filter == f;
-    return ChoiceChip(
-      label: Text(label, style: TextStyle(fontSize: 12.5, fontWeight: selected ? FontWeight.w700 : FontWeight.w500)),
-      selected: selected,
-      selectedColor: AppColors.accent.withValues(alpha: 0.25),
-      side: BorderSide(color: selected ? AppColors.accent.withValues(alpha: 0.65) : AppColors.rim, width: 0.75),
-      onSelected: (_) {
-        HapticFeedback.selectionClick();
-        setState(() => _filter = f);
-      },
     );
   }
 
