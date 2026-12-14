@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { KeyRound, LogOut, Router, Smartphone, Wifi, type LucideIcon } from 'lucide-react';
-import { apiRequest, loadStoredAuth, logout } from './api/client';
+import { LogOut, Router, Smartphone, Wifi, type LucideIcon } from 'lucide-react';
+import { loadStoredAuth, logout } from './api/client';
 import { DevicesPage } from './pages/DevicesPage';
 import { LoginPage } from './pages/LoginPage';
 import { WifiPage } from './pages/WifiPage';
@@ -17,11 +17,6 @@ export const App: React.FC = () => {
   const [auth, setAuth] = useState<AuthTokens | null>(() => loadStoredAuth());
   const [tab, setTab] = useState<TabId>('devices');
   const [toast, setToast] = useState<string | null>(null);
-
-  const [pwdOpen, setPwdOpen] = useState(false);
-  const [curPwd, setCurPwd] = useState('');
-  const [newPwd, setNewPwd] = useState('');
-  const [pwdBusy, setPwdBusy] = useState(false);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -44,25 +39,6 @@ export const App: React.FC = () => {
     setAuth(null);
   };
 
-  const handleChangePwd = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setPwdBusy(true);
-    try {
-      const res = await apiRequest<{ message: string }>('/api/v1/auth/change-password', {
-        method: 'POST',
-        body: JSON.stringify({ current_password: curPwd, new_password: newPwd }),
-      });
-      showToast(res.message);
-      setCurPwd('');
-      setNewPwd('');
-      setPwdOpen(false);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Đổi mật khẩu thất bại.');
-    } finally {
-      setPwdBusy(false);
-    }
-  };
-
   if (!auth) {
     return <LoginPage onSuccess={setAuth} />;
   }
@@ -78,9 +54,6 @@ export const App: React.FC = () => {
           <div style={{ fontSize: 15, fontWeight: 700, letterSpacing: '-0.01em' }}>Mi Wi-Fi</div>
           <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>AX3000 • Mac M1 Pro 24/7</div>
         </div>
-        <button className="btn btn-icon" onClick={() => setPwdOpen(true)} title="Đổi mật khẩu">
-          <KeyRound size={15} />
-        </button>
         <button
           className="btn btn-icon"
           onClick={handleLogout}
@@ -118,10 +91,6 @@ export const App: React.FC = () => {
           <div style={{ padding: '0 10px', fontSize: 12, color: 'var(--text-secondary)' }}>
             Tài khoản: <strong style={{ color: 'var(--text)' }}>{auth.user.username}</strong>
           </div>
-          <button className="nav-item" onClick={() => setPwdOpen(true)}>
-            <KeyRound size={17} />
-            <span>Đổi mật khẩu</span>
-          </button>
           <button className="nav-item" onClick={handleLogout} style={{ color: 'var(--danger)' }}>
             <LogOut size={17} />
             <span>Đăng xuất</span>
@@ -142,44 +111,6 @@ export const App: React.FC = () => {
           </button>
         ))}
       </nav>
-
-      {pwdOpen && (
-        <div className="backdrop" onClick={() => setPwdOpen(false)}>
-          <form className="modal stack" onClick={(e) => e.stopPropagation()} onSubmit={handleChangePwd}>
-            <h3 style={{ margin: 0 }}>Đổi mật khẩu đăng nhập</h3>
-            <div>
-              <label className="field-label">Mật khẩu hiện tại</label>
-              <input
-                className="input"
-                type="password"
-                value={curPwd}
-                onChange={(e) => setCurPwd(e.target.value)}
-                required
-                autoFocus
-              />
-            </div>
-            <div>
-              <label className="field-label">Mật khẩu mới (tối thiểu 6 ký tự)</label>
-              <input
-                className="input"
-                type="password"
-                value={newPwd}
-                onChange={(e) => setNewPwd(e.target.value)}
-                minLength={6}
-                required
-              />
-            </div>
-            <div className="row" style={{ justifyContent: 'flex-end' }}>
-              <button className="btn" type="button" onClick={() => setPwdOpen(false)}>
-                Hủy
-              </button>
-              <button className="btn btn-primary" type="submit" disabled={pwdBusy}>
-                {pwdBusy ? 'Đang lưu...' : 'Cập nhật'}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
 
       {toast && <div className="toast">{toast}</div>}
     </div>

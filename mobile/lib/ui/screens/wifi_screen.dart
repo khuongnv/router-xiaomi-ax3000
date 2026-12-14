@@ -120,123 +120,6 @@ class _WifiScreenState extends State<WifiScreen> {
     showMessage(context, next ? 'Đã bật khóa $_biometricLabel.' : 'Đã tắt khóa $_biometricLabel.');
   }
 
-  Future<void> _openChangePasswordSheet() async {
-    HapticFeedback.selectionClick();
-    final curCtrl = TextEditingController();
-    final newCtrl = TextEditingController();
-    var obscureCur = true;
-    var obscureNew = true;
-    var saving = false;
-    String? err;
-
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheetState) => Padding(
-          padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(18, 12, 18, 28),
-            decoration: const BoxDecoration(
-              color: Color(0xFF141416),
-              borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
-              border: Border(top: BorderSide(color: AppColors.rim, width: 0.75)),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    margin: const EdgeInsets.only(bottom: 14),
-                    decoration: BoxDecoration(color: AppColors.rim, borderRadius: BorderRadius.circular(99)),
-                  ),
-                ),
-                const Text('Đổi mật khẩu quản trị', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
-                const SizedBox(height: 4),
-                Text(
-                  'Tài khoản: ${widget.api.session?.username ?? 'admin'}',
-                  style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: curCtrl,
-                  obscureText: obscureCur,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  decoration: InputDecoration(
-                    labelText: 'Mật khẩu hiện tại',
-                    prefixIcon: const Icon(Icons.lock_outline_rounded, size: 19),
-                    suffixIcon: IconButton(
-                      icon: Icon(obscureCur ? Icons.visibility_rounded : Icons.visibility_off_rounded, size: 19),
-                      onPressed: () => setSheetState(() => obscureCur = !obscureCur),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: newCtrl,
-                  obscureText: obscureNew,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  decoration: InputDecoration(
-                    labelText: 'Mật khẩu mới (tối thiểu 6 số)',
-                    prefixIcon: const Icon(Icons.key_rounded, size: 19),
-                    suffixIcon: IconButton(
-                      icon: Icon(obscureNew ? Icons.visibility_rounded : Icons.visibility_off_rounded, size: 19),
-                      onPressed: () => setSheetState(() => obscureNew = !obscureNew),
-                    ),
-                  ),
-                ),
-                if (err != null) ...[
-                  const SizedBox(height: 10),
-                  Text(err!, style: const TextStyle(fontSize: 12.5, color: AppColors.bad)),
-                ],
-                const SizedBox(height: 16),
-                FilledButton(
-                  style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 13)),
-                  onPressed: saving
-                      ? null
-                      : () async {
-                          if (newCtrl.text.length < 6) {
-                            setSheetState(() => err = 'Mật khẩu mới cần ít nhất 6 ký tự.');
-                            return;
-                          }
-                          setSheetState(() {
-                            saving = true;
-                            err = null;
-                          });
-                          try {
-                            final msg = await widget.api.changePassword(curCtrl.text, newCtrl.text);
-                            HapticFeedback.lightImpact();
-                            if (ctx.mounted) {
-                              Navigator.pop(ctx);
-                            }
-                            if (mounted) {
-                              showMessage(context, msg);
-                            }
-                          } catch (e) {
-                            setSheetState(() {
-                              saving = false;
-                              err = e.toString();
-                            });
-                          }
-                        },
-                  child: Text(saving ? 'Đang cập nhật...' : 'Lưu mật khẩu mới'),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-    curCtrl.dispose();
-    newCtrl.dispose();
-  }
-
   Future<void> _handleUpdateTap() async {
     HapticFeedback.selectionClick();
     if (widget.availableUpdate != null) {
@@ -737,15 +620,6 @@ class _WifiScreenState extends State<WifiScreen> {
                         activeTrackColor: AppColors.good,
                         onChanged: _biometricSupported ? _toggleBiometric : null,
                       ),
-                    ),
-                    _hairline(),
-                    _settingsRow(
-                      icon: Icons.password_rounded,
-                      iconBg: AppColors.blue,
-                      title: 'Đổi mật khẩu quản trị',
-                      subtitle: 'Tài khoản: ${widget.api.session?.username ?? 'admin'}',
-                      trailing: const Icon(Icons.chevron_right_rounded, color: AppColors.textSecondary, size: 20),
-                      onTap: _openChangePasswordSheet,
                     ),
                     _hairline(),
                     _settingsRow(

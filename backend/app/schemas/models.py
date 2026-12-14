@@ -1,4 +1,4 @@
-"""Request & response models for Mi Router AX3000 Backend API."""
+"""Request & response models for Mi Wi-Fi Guard Backend API."""
 from __future__ import annotations
 
 from pydantic import BaseModel, Field
@@ -17,20 +17,6 @@ class RefreshRequest(BaseModel):
 
 class LogoutRequest(BaseModel):
     refresh_token: str | None = None
-
-
-class ChangePasswordRequest(BaseModel):
-    current_password: str = Field(..., min_length=1)
-    new_password: str = Field(..., min_length=6, max_length=128)
-
-
-class BlockDeviceRequest(BaseModel):
-    blocked: bool
-
-
-class WhitelistDeviceRequest(BaseModel):
-    allowed: bool
-    name: str | None = Field(default=None, max_length=80)
 
 
 class ManualDeviceRequest(BaseModel):
@@ -82,8 +68,3 @@ class WifiUpdateRequest(BaseModel):
     bandwidth: str | None = Field(default=None, max_length=16)
     txpwr: str | None = Field(default=None, max_length=16)
     hidden: bool | None = None
-
-
-class RouterRenameRequest(BaseModel):
-    name: str = Field(..., min_length=1, max_length=64)
-    locale: str = Field(default="Home", max_length=64)

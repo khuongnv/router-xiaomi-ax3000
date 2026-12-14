@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse
 from app.config import Settings, get_settings
 from app.db.database import Database
 from app.db.repositories import DeviceRepository, UserRepository
-from app.routers import auth, dashboard, devices, system, wifi
+from app.routers import auth, devices, wifi
 from app.services.auth_service import AuthService
 from app.services.device_service import DeviceService
 from app.services.poller import BackgroundPoller
@@ -78,11 +78,13 @@ def create_app(
             await poller.stop()
             device_service.stop_pairing(restore_whitelist=False)
 
+    # Disable public OpenAPI/Swagger endpoints to prevent API enumeration on public HTTPS
     app = FastAPI(
-        title="Mi Router AX3000 Backend",
-        version="2.0.0",
-        docs_url="/api/docs",
+        title="Mi Wi-Fi Guard API",
+        version="2.0.1",
+        docs_url=None,
         redoc_url=None,
+        openapi_url=None,
         lifespan=lifespan,
     )
 
@@ -91,42 +93,36 @@ def create_app(
             CORSMiddleware,
             allow_origins=cfg.cors_origin_list,
             allow_credentials=True,
-            allow_methods=["*"],
-            allow_headers=["*"],
+            allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+            allow_headers=["Authorization", "Content-Type", "Accept"],
         )
 
     @app.get("/api/v1/health", tags=["health"])
     def health() -> dict[str, Any]:
-        poller: BackgroundPoller = app.state.poller
-        rc: RouterClient = app.state.router_client
-        return {
-            "status": "ok",
-            "service": "mi-router-ax3000-backend",
-            "version": "2.0.0",
-            "router_host": rc.host,
-            "router_configured": rc.configured,
-            "poller": poller.status(),
-        }
+        # Minimal liveness check — do not leak internal LAN IP, router host, or version info
+        return {"status": "ok"}
 
     app.include_router(auth.router)
     app.include_router(devices.router)
-    app.include_router(dashboard.router)
     app.include_router(wifi.router)
-    app.include_router(system.router)
+
+    @app.api_route(
+        "/api/{rest:path}",
+        methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+        include_in_schema=False,
+    )
+    def api_not_found(rest: str):
+        raise HTTPException(status_code=404, detail="Không tìm thấy tài nguyên.")
 
     # Serve built React SPA from frontend/dist when present (Single Origin)
     dist_dir = cfg.resolved_frontend_dist
 
     @app.get("/{full_path:path}", include_in_schema=False)
     def serve_spa(full_path: str):
-        if full_path.startswith("api/"):
-            raise HTTPException(status_code=404, detail="API endpoint không tồn tại.")
+        if full_path.startswith("api/") or full_path in ("openapi.json", "docs", "redoc"):
+            raise HTTPException(status_code=404, detail="Không tìm thấy tài nguyên.")
         if not dist_dir.is_dir():
-            return {
-                "service": "Mi Router AX3000 Backend",
-                "message": "Frontend chưa được build (chạy npm run build trong frontend/).",
-                "docs": "/api/docs",
-            }
+            raise HTTPException(status_code=404, detail="Không tìm thấy giao diện Web.")
         rel = full_path.lstrip("/") or "index.html"
         candidate = Path(os.path.normpath(dist_dir / rel)).resolve()
         dist_resolved = dist_dir.resolve()

@@ -25,7 +25,6 @@ async def get_wifi(
     return {
         "bsd": res.get("bsd") in (1, "1", True),
         "bands": res.get("info") or [],
-        "raw": res,
     }
 
 

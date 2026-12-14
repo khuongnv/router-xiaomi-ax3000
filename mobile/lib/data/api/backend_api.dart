@@ -390,14 +390,5 @@ class BackendApi {
     );
   }
 
-  Future<String> changePassword(String currentPassword, String newPassword) async {
-    final res = await _requestJson(
-      'POST',
-      '/api/v1/auth/change-password',
-      body: {'current_password': currentPassword, 'new_password': newPassword},
-    );
-    return '${res['message'] ?? 'Đã đổi mật khẩu.'}';
-  }
-
   void dispose() => _http.close();
 }

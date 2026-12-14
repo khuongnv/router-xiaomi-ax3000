@@ -1,13 +1,12 @@
-"""Authentication routes (/api/v1/auth/*)."""
+"""Authentication routes (/api/v1/auth/*) — hardened minimal surface."""
 from __future__ import annotations
 
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from app.routers.deps import get_auth_service, get_current_user
+from app.routers.deps import get_auth_service
 from app.schemas.models import (
-    ChangePasswordRequest,
     LoginRequest,
     LogoutRequest,
     RefreshRequest,
@@ -56,21 +55,3 @@ def logout(
 ) -> dict[str, Any]:
     auth.logout(payload.refresh_token)
     return {"ok": True, "message": "Đã đăng xuất."}
-
-
-@router.get("/me")
-def me(user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
-    return {"user": user}
-
-
-@router.post("/change-password")
-def change_password(
-    payload: ChangePasswordRequest,
-    user: dict[str, Any] = Depends(get_current_user),
-    auth: AuthService = Depends(get_auth_service),
-) -> dict[str, Any]:
-    try:
-        auth.change_password(int(user["id"]), payload.current_password, payload.new_password)
-        return {"ok": True, "message": "Đổi mật khẩu thành công. Vui lòng đăng nhập lại trên các thiết bị khác."}
-    except AuthError as e:
-        raise HTTPException(status_code=e.status_code, detail=e.message) from e

@@ -1,4 +1,4 @@
-"""Device management routes (/api/v1/devices/*) — DB-First with background Router sync & operation logs."""
+"""Device management routes (/api/v1/devices/*) — DB-First minimal surface for Mobile App & Web PWA."""
 from __future__ import annotations
 
 import asyncio
@@ -8,7 +8,6 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.routers.deps import get_current_user, get_device_service
 from app.schemas.models import (
-    BlockDeviceRequest,
     DeviceAccessPolicyRequest,
     FilterModeRequest,
     ManageDeviceRequest,
@@ -16,7 +15,6 @@ from app.schemas.models import (
     PairingStartRequest,
     ReconcileRequest,
     RenameDeviceRequest,
-    WhitelistDeviceRequest,
 )
 from app.services.device_service import DeviceService, parse_and_format_mac
 from app.services.router_client import RouterError
@@ -38,7 +36,7 @@ async def list_devices(
     _: dict[str, Any] = Depends(get_current_user),
     svc: DeviceService = Depends(get_device_service),
 ) -> dict[str, Any]:
-    """DB-first endpoint: returns SQLite state instantly (<5ms); pass source=router to force live sync."""
+    """DB-first endpoint: returns SQLite state instantly; pass source=router to force live sync."""
     try:
         if source == "router":
             res = await svc.sync_from_router_async(
@@ -113,16 +111,6 @@ async def restore_deleted(
     svc: DeviceService = Depends(get_device_service),
 ) -> dict[str, Any]:
     return await asyncio.to_thread(svc.restore_deleted, user["username"])
-
-
-@router.get("/events")
-async def recent_events(
-    limit: int = Query(default=100, ge=1, le=500),
-    _: dict[str, Any] = Depends(get_current_user),
-    svc: DeviceService = Depends(get_device_service),
-) -> dict[str, Any]:
-    events = await asyncio.to_thread(svc.repo.list_events, None, limit)
-    return {"events": events}
 
 
 @router.get("/pairing/status")
@@ -202,36 +190,6 @@ async def add_manual_mac(
         raise _handle_router_error(e) from e
 
 
-@router.post("/unblock-all")
-async def unblock_all(
-    user: dict[str, Any] = Depends(get_current_user),
-    svc: DeviceService = Depends(get_device_service),
-) -> dict[str, Any]:
-    try:
-        return await asyncio.to_thread(svc.unblock_all, user["username"])
-    except Exception as e:
-        raise _handle_router_error(e) from e
-
-
-@router.post("/clean-offline")
-async def clean_offline(
-    _: dict[str, Any] = Depends(get_current_user),
-    svc: DeviceService = Depends(get_device_service),
-) -> dict[str, Any]:
-    try:
-        return await asyncio.to_thread(svc.clean_offline)
-    except Exception as e:
-        raise _handle_router_error(e) from e
-
-
-@router.post("/restore-hidden")
-async def restore_hidden(
-    _: dict[str, Any] = Depends(get_current_user),
-    svc: DeviceService = Depends(get_device_service),
-) -> dict[str, Any]:
-    return await asyncio.to_thread(svc.restore_hidden)
-
-
 @router.get("/{mac}/history")
 async def device_history(
     mac: str,
@@ -308,42 +266,6 @@ async def delete_device(
         if not res.get("ok"):
             raise HTTPException(status_code=400, detail=str(res.get("msg") or "Không xóa được thiết bị."))
         return res
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise _handle_router_error(e) from e
-
-
-@router.post("/{mac}/block")
-async def block_device(
-    mac: str,
-    payload: BlockDeviceRequest,
-    user: dict[str, Any] = Depends(get_current_user),
-    svc: DeviceService = Depends(get_device_service),
-) -> dict[str, Any]:
-    try:
-        res = await asyncio.to_thread(svc.block_device, mac, payload.blocked, user["username"])
-        if res.get("code") != 0:
-            raise HTTPException(status_code=400, detail=str(res.get("msg") or f"Lỗi router (code={res.get('code')})"))
-        return {"ok": True, "result": res}
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise _handle_router_error(e) from e
-
-
-@router.post("/{mac}/whitelist")
-async def whitelist_device(
-    mac: str,
-    payload: WhitelistDeviceRequest,
-    user: dict[str, Any] = Depends(get_current_user),
-    svc: DeviceService = Depends(get_device_service),
-) -> dict[str, Any]:
-    try:
-        res = await asyncio.to_thread(svc.set_whitelist, mac, payload.allowed, payload.name, user["username"])
-        if res.get("code") != 0:
-            raise HTTPException(status_code=400, detail=str(res.get("msg") or f"Lỗi router (code={res.get('code')})"))
-        return {"ok": True, "result": res}
     except HTTPException:
         raise
     except Exception as e:
