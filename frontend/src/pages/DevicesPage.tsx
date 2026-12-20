@@ -5,26 +5,28 @@ import {
   ArrowUpFromLine,
   CheckCircle2,
   Clock,
-  Database,
+  Cpu,
   Edit3,
-  History,
   Hourglass,
-  Inbox,
+  Laptop,
+  Monitor,
   MoreHorizontal,
   Plus,
   QrCode,
-  Radar,
   RefreshCw,
   RotateCcw,
   Search,
   ShieldAlert,
   ShieldCheck,
   ShieldOff,
-  Sparkles,
+  Smartphone,
+  Tablet,
   Timer,
   Trash2,
+  Tv,
   Wifi,
   WifiOff,
+  X,
 } from 'lucide-react';
 import { apiRequest } from '../api/client';
 import { ConfirmModal } from '../components/ConfirmModal';
@@ -67,6 +69,47 @@ function computeLiveRemaining(expiresAt: string | null, nowMs: number): number |
   if (Number.isNaN(target)) return null;
   return Math.max(0, Math.floor((target - nowMs) / 1000));
 }
+
+function renderSmartDeviceIcon(d: DeviceItem, isManaged: boolean, allowed: boolean, isTimedActive: boolean) {
+  if (d.has_discrepancy) return <AlertTriangle size={16} strokeWidth={1.5} />;
+  if (isManaged && !allowed) return <ShieldOff size={16} strokeWidth={1.5} />;
+  if (isManaged && isTimedActive) return <Hourglass size={16} strokeWidth={1.5} />;
+
+  const hay = `${d.display_name} ${d.origin_name} ${d.notes}`.toLowerCase();
+  if (/(tivi|\btv\b|bravia|chromecast|firetv|appletv|smarttv)/.test(hay)) return <Tv size={16} strokeWidth={1.5} />;
+  if (/(ipad|\bpad\b|tablet|\btab\b)/.test(hay)) return <Tablet size={16} strokeWidth={1.5} />;
+  if (/(macbook|matebook|laptop|thinkpad|m1pro|m2|m3|m4|desktop|\bpc\b|imac|windows)/.test(hay)) {
+    return <Laptop size={16} strokeWidth={1.5} />;
+  }
+  if (/(iphone|samsung|galaxy|oppo|vivo|oneplus|xiaomi|redmi|pixel|realme|huawei|phone|android)/.test(hay)) {
+    return <Smartphone size={16} strokeWidth={1.5} />;
+  }
+  if (d.is_lan) return <Monitor size={16} strokeWidth={1.5} />;
+  if (/(esp|camera|cam|iot|plug|bulb|robot|vacuum|watch)/.test(hay)) return <Cpu size={16} strokeWidth={1.5} />;
+  return d.online ? <Wifi size={16} strokeWidth={1.5} /> : <WifiOff size={16} strokeWidth={1.5} />;
+}
+
+const SignalBars: React.FC<{ signal: number | null }> = ({ signal }) => {
+  if (signal == null) return null;
+  const pct = Math.max(0, Math.min(100, Math.round(signal)));
+  const activeBars = pct >= 80 ? 4 : pct >= 55 ? 3 : pct >= 30 ? 2 : 1;
+  const tone = pct >= 65 ? 'good' : pct >= 38 ? 'warn' : 'bad';
+  const heights = [4, 6.5, 9, 11.5];
+  return (
+    <span className="signal-meter">
+      <span className="sig-bars" aria-hidden="true">
+        {heights.map((h, idx) => (
+          <span
+            key={idx}
+            className={`sig-bar ${idx < activeBars ? `on ${tone}` : ''}`}
+            style={{ height: h }}
+          />
+        ))}
+      </span>
+      <span>{pct}%</span>
+    </span>
+  );
+};
 
 export const DevicesPage: React.FC<DevicesPageProps> = ({ onToast }) => {
   const [snap, setSnap] = useState<DevicesSnapshot | null>(null);
@@ -282,11 +325,38 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({ onToast }) => {
   );
 
   const managedStats = useMemo(() => {
-    const online = managedDevices.filter((d) => d.online).length;
-    const timed = managedDevices.filter((d) => Boolean(d.access_expires_at) && d.desired_allowed).length;
+    const onlineDevs = managedDevices.filter((d) => d.online);
+    const timedDevs = managedDevices.filter((d) => Boolean(d.access_expires_at) && d.desired_allowed);
     const blocked = managedDevices.filter((d) => !d.desired_allowed).length;
-    return { all: managedDevices.length, online, timed, blocked };
-  }, [managedDevices]);
+    const band5g = onlineDevs.filter((d) => d.wifi_band === '5G').length;
+    const band24g = onlineDevs.filter((d) => d.wifi_band === '2.4G').length;
+    const lan = onlineDevs.filter((d) => d.is_lan).length;
+    const offline = Math.max(0, managedDevices.length - onlineDevs.length);
+    const pendingOnline = pendingDevices.filter((d) => d.online).length;
+    const signalValues = onlineDevs.map((d) => d.signal).filter((s): s is number => s != null);
+    const avgSignal =
+      signalValues.length > 0 ? Math.round(signalValues.reduce((a, b) => a + b, 0) / signalValues.length) : null;
+    let soonestRem: number | null = null;
+    for (const td of timedDevs) {
+      const rem = computeLiveRemaining(td.access_expires_at, nowMs);
+      if (rem !== null && rem > 0 && (soonestRem === null || rem < soonestRem)) {
+        soonestRem = rem;
+      }
+    }
+    return {
+      all: managedDevices.length,
+      online: onlineDevs.length,
+      offline,
+      timed: timedDevs.length,
+      blocked,
+      band5g,
+      band24g,
+      lan,
+      avgSignal,
+      pendingOnline,
+      soonestRem,
+    };
+  }, [managedDevices, pendingDevices, nowMs]);
 
   const filteredDevices = useMemo(() => {
     const base = mainTab === 'managed' ? managedDevices : pendingDevices;
@@ -326,12 +396,12 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({ onToast }) => {
       setSnap(res.snapshot);
       setPairing(res.snapshot.diagnostics.pairing);
       if (res.new_pending_count > 0) {
-        onToast(`Rescan xong: phát hiện ${res.new_pending_count} MAC mới trong Hàng chờ!`);
+        onToast(`Phát hiện ${res.new_pending_count} MAC mới trong hàng chờ`);
         setMainTab('pending');
       } else if (res.discrepancy_count > 0) {
-        onToast(`Rescan xong: phát hiện ${res.discrepancy_count} sai lệch giữa DB và Router.`);
+        onToast(`Phát hiện ${res.discrepancy_count} sai lệch giữa DB và Router`);
       } else {
-        onToast(`Đã quét Router & đối soát DB khớp 100% (${res.snapshot.devices.length} thiết bị).`);
+        onToast(`Đã quét Router · ${res.snapshot.devices.length} thiết bị khớp dữ liệu`);
       }
     } catch (e) {
       onToast(e instanceof Error ? e.message : 'Quét lại Router thất bại.');
@@ -638,62 +708,68 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({ onToast }) => {
   };
 
   return (
-    <div className="stack">
-      {/* Header */}
+    <div className="stack" style={{ gap: 20 }}>
+      {/* Quiet Page Header */}
       <div className="page-header">
-        <div className="row" style={{ width: '100%', justifyContent: 'space-between' }}>
-          <div>
-            <h2 className="page-title">Thiết bị Wi-Fi</h2>
-            <div className="row-wrap" style={{ gap: 6, marginTop: 4 }}>
-              <span className="pill blue desktop-only">
-                <Database size={12} /> SQLite DB-First
+        <div style={{ minWidth: 0 }}>
+          <h2 className="page-title">Thiết bị</h2>
+          <div className="status-line">
+            {syncingBg ? (
+              <span className="status-item">
+                <RefreshCw size={14} strokeWidth={1.5} className="spin" />
+                <span>Đang đối soát Router</span>
               </span>
-              {syncingBg ? (
-                <span className="pill warn">
-                  <RefreshCw size={11} className="spin" /> Đối soát Router...
-                </span>
-              ) : snap?.diagnostics.router_reachable === false ? (
-                <span
-                  className="pill warn"
-                  title={snap.diagnostics.last_sync_error || 'Router tạm mất kết nối — đang hiển thị dữ liệu SQLite'}
-                >
-                  <WifiOff size={11} /> Router tạm bận • Dùng DB
-                </span>
-              ) : discrepancies.length > 0 ? (
-                <span className="pill danger">
-                  <AlertTriangle size={11} /> {discrepancies.length} lệch Router
-                </span>
-              ) : (
-                <span className="pill good">
-                  <CheckCircle2 size={11} /> Khớp Router • {formatRelativeTime(snap?.synced_at)}
-                </span>
-              )}
-              <span className={`pill desktop-only ${isWhitelist ? 'good' : 'warn'}`}>
-                {isWhitelist ? 'Whitelist' : 'Blacklist'}
+            ) : snap?.diagnostics.router_reachable === false ? (
+              <span
+                className="status-item"
+                style={{ color: 'var(--warn)' }}
+                title={snap.diagnostics.last_sync_error || 'Router tạm mất kết nối'}
+              >
+                <span className="sig-dot warn" />
+                <span>Router tạm bận · Dùng dữ liệu cục bộ</span>
               </span>
-            </div>
+            ) : discrepancies.length > 0 ? (
+              <span className="status-item" style={{ color: 'var(--danger)' }}>
+                <span className="sig-dot danger" />
+                <span>{discrepancies.length} mục lệch Router</span>
+              </span>
+            ) : (
+              <span className="status-item">
+                <span className="sig-dot good" />
+                <span>Khớp Router · {formatRelativeTime(snap?.synced_at)}</span>
+              </span>
+            )}
+            <span className="desktop-only" style={{ color: 'var(--text-tertiary)' }}>
+              ·
+            </span>
+            <span className="status-item desktop-only" style={{ color: 'var(--text-tertiary)' }}>
+              Chế độ {isWhitelist ? 'Whitelist' : 'Blacklist'}
+            </span>
           </div>
         </div>
 
         <div className="quick-actions">
-          <button className="btn btn-primary" onClick={handleStartPairing}>
-            {pairing?.active ? <QrCode size={15} /> : <Sparkles size={15} />}
-            {pairing?.active ? `QR (${formatCountdown(livePairingSeconds)})` : 'Ghép nối + QR'}
+          <button
+            className={`btn ${pairing?.active ? 'btn-accent' : 'btn-primary'}`}
+            onClick={handleStartPairing}
+          >
+            <QrCode size={16} strokeWidth={1.5} />
+            <span>{pairing?.active ? `Ghép nối ${formatCountdown(livePairingSeconds)}` : 'Ghép nối QR'}</span>
           </button>
 
           <button className="btn" onClick={handleRescan} disabled={rescanning}>
-            <Radar size={15} className={rescanning ? 'spin' : ''} />
-            {rescanning ? 'Đang quét...' : 'Rescan'}
+            <RefreshCw size={16} strokeWidth={1.5} className={rescanning ? 'spin' : ''} />
+            <span>{rescanning ? 'Đang quét' : 'Quét lại'}</span>
           </button>
 
           <div className="menu-wrap">
             <button
               className="btn btn-icon"
               onClick={() => setMoreMenuOpen((v) => !v)}
-              aria-label="Thêm tùy chọn"
-              title="Thêm tùy chọn"
+              aria-label="Tùy chọn"
+              title="Tùy chọn"
             >
-              <MoreHorizontal size={17} />
+              <MoreHorizontal size={16} strokeWidth={1.5} />
             </button>
             {moreMenuOpen && (
               <>
@@ -709,7 +785,8 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({ onToast }) => {
                       setManualOpen(true);
                     }}
                   >
-                    <Plus size={15} color="var(--accent)" /> Thêm MAC thủ công
+                    <Plus size={16} strokeWidth={1.5} style={{ color: 'var(--text-secondary)' }} />
+                    <span>Thêm MAC thủ công</span>
                   </button>
                   <button
                     className="menu-item"
@@ -719,11 +796,11 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({ onToast }) => {
                     }}
                   >
                     {isWhitelist ? (
-                      <ShieldCheck size={15} color="var(--good)" />
+                      <ShieldCheck size={16} strokeWidth={1.5} style={{ color: 'var(--text-secondary)' }} />
                     ) : (
-                      <ShieldAlert size={15} color="var(--warn)" />
+                      <ShieldAlert size={16} strokeWidth={1.5} style={{ color: 'var(--text-secondary)' }} />
                     )}
-                    {isWhitelist ? 'Đang bật Whitelist' : 'Chuyển sang Whitelist'}
+                    <span>{isWhitelist ? 'Đang bật Whitelist' : 'Chuyển sang Whitelist'}</span>
                   </button>
                   {snap && snap.deleted_count > 0 && (
                     <button
@@ -733,12 +810,13 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({ onToast }) => {
                         const r = await apiRequest<{ restored_count: number }>('/api/v1/devices/restore-deleted', {
                           method: 'POST',
                         });
-                        onToast(`Đã khôi phục ${r.restored_count} thiết bị về Hàng chờ.`);
+                        onToast(`Đã khôi phục ${r.restored_count} thiết bị về hàng chờ`);
                         setMainTab('pending');
                         loadFromDb();
                       }}
                     >
-                      <RotateCcw size={15} color="var(--blue)" /> Khôi phục đã xóa ({snap.deleted_count})
+                      <RotateCcw size={16} strokeWidth={1.5} style={{ color: 'var(--text-secondary)' }} />
+                      <span>Khôi phục đã xóa ({snap.deleted_count})</span>
                     </button>
                   )}
                 </div>
@@ -748,23 +826,173 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({ onToast }) => {
         </div>
       </div>
 
-      {/* Discrepancy / Drift Alert Banner (ONLY appears when DB != Router) */}
-      {discrepancies.length > 0 && (
-        <div
-          className="glass-card stack"
-          style={{
-            borderColor: 'rgba(255, 69, 58, 0.5)',
-            background: 'linear-gradient(135deg, rgba(255, 69, 58, 0.12), rgba(28, 28, 30, 0.85))',
+      {/* Stat Strip: Pure Disciplined Numbers (No icons, glows, or filler bars) */}
+      <div className="stat-grid">
+        <button
+          type="button"
+          className={`stat-card ${mainTab === 'managed' && subFilter === 'online' ? 'active' : ''}`}
+          onClick={() => {
+            setMainTab('managed');
+            setSubFilter((cur) => (mainTab === 'managed' && cur === 'online' ? 'all' : 'online'));
           }}
         >
+          <span className="stat-label">
+            <span>Đang trực tuyến</span>
+            <span className="sig-dot good" />
+          </span>
+          <div className="stat-value-row">
+            <span className="stat-value">{managedStats.online}</span>
+            <span className="stat-denom">/ {managedStats.all} quản lý</span>
+          </div>
+          <span className="stat-delta">
+            {managedStats.avgSignal != null
+              ? `Tín hiệu trung bình ${managedStats.avgSignal}%`
+              : `${managedStats.offline} đang ngoại tuyến`}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          className={`stat-card ${mainTab === 'managed' && subFilter === 'timed' ? 'active' : ''}`}
+          onClick={() => {
+            setMainTab('managed');
+            setSubFilter((cur) => (mainTab === 'managed' && cur === 'timed' ? 'all' : 'timed'));
+          }}
+        >
+          <span className="stat-label">
+            <span>Cấp phép hẹn giờ</span>
+            {managedStats.timed > 0 && <span className="sig-dot accent" />}
+          </span>
+          <div className="stat-value-row">
+            <span className="stat-value">{managedStats.timed}</span>
+          </div>
+          <span className="stat-delta">
+            {managedStats.soonestRem !== null ? (
+              <span className="mono" style={{ color: 'var(--accent)' }}>
+                Sắp hết {formatCountdown(managedStats.soonestRem)}
+              </span>
+            ) : (
+              'Tự chặn khi đếm về 0'
+            )}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          className={`stat-card ${mainTab === 'managed' && subFilter === 'blocked' ? 'active' : ''}`}
+          onClick={() => {
+            setMainTab('managed');
+            setSubFilter((cur) => (mainTab === 'managed' && cur === 'blocked' ? 'all' : 'blocked'));
+          }}
+        >
+          <span className="stat-label">
+            <span>Đang chặn</span>
+            {managedStats.blocked > 0 && <span className="sig-dot danger" />}
+          </span>
+          <div className="stat-value-row">
+            <span className="stat-value">{managedStats.blocked}</span>
+          </div>
+          <span className="stat-delta">Ngoài danh sách trắng</span>
+        </button>
+
+        <button
+          type="button"
+          className={`stat-card ${mainTab === 'pending' ? 'active' : ''}`}
+          onClick={() => setMainTab(mainTab === 'pending' ? 'managed' : 'pending')}
+        >
+          <span className="stat-label">
+            <span>Hàng chờ duyệt</span>
+            {managedStats.pendingOnline > 0 && <span className="sig-dot blue" />}
+          </span>
+          <div className="stat-value-row">
+            <span className="stat-value">{pendingDevices.length}</span>
+          </div>
+          <span className="stat-delta">
+            {managedStats.pendingOnline > 0
+              ? `${managedStats.pendingOnline} MAC đang kết nối`
+              : 'Chưa đưa vào quản lý'}
+          </span>
+        </button>
+      </div>
+
+      {/* Moment 1: Live Wi-Fi Band Spectrum Distribution */}
+      {mainTab === 'managed' && managedStats.all > 0 && (
+        <div className="spectrum-card">
+          <div className="spectrum-head">
+            <span className="spectrum-title">Phân bố băng tần đang quản lý</span>
+            <span className="spectrum-summary mono">
+              {managedStats.online}/{managedStats.all} trực tuyến
+              {managedStats.avgSignal != null ? ` · TB ${managedStats.avgSignal}%` : ''}
+            </span>
+          </div>
+          <div className="spectrum-bar" aria-label="Phân bố băng tần">
+            {managedStats.band5g > 0 && (
+              <div
+                className="spectrum-seg band-5g"
+                style={{ width: `${(managedStats.band5g / managedStats.all) * 100}%` }}
+                title={`5 GHz: ${managedStats.band5g}`}
+              />
+            )}
+            {managedStats.band24g > 0 && (
+              <div
+                className="spectrum-seg band-24g"
+                style={{ width: `${(managedStats.band24g / managedStats.all) * 100}%` }}
+                title={`2.4 GHz: ${managedStats.band24g}`}
+              />
+            )}
+            {managedStats.lan > 0 && (
+              <div
+                className="spectrum-seg band-lan"
+                style={{ width: `${(managedStats.lan / managedStats.all) * 100}%` }}
+                title={`LAN: ${managedStats.lan}`}
+              />
+            )}
+            {managedStats.offline > 0 && (
+              <div
+                className="spectrum-seg band-off"
+                style={{ width: `${(managedStats.offline / managedStats.all) * 100}%` }}
+                title={`Ngoại tuyến: ${managedStats.offline}`}
+              />
+            )}
+          </div>
+          <div className="spectrum-legend">
+            <span className="spectrum-legend-item">
+              <span className="sig-dot blue" />
+              <span>5 GHz</span>
+              <strong className="mono">{managedStats.band5g}</strong>
+            </span>
+            <span className="spectrum-legend-item">
+              <span className="sig-dot accent" />
+              <span>2.4 GHz</span>
+              <strong className="mono">{managedStats.band24g}</strong>
+            </span>
+            {managedStats.lan > 0 && (
+              <span className="spectrum-legend-item">
+                <span className="sig-dot good" />
+                <span>LAN</span>
+                <strong className="mono">{managedStats.lan}</strong>
+              </span>
+            )}
+            <span className="spectrum-legend-item">
+              <span className="sig-dot" />
+              <span>Ngoại tuyến</span>
+              <strong className="mono">{managedStats.offline}</strong>
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* Discrepancy / Drift Alert Banner */}
+      {discrepancies.length > 0 && (
+        <div className="alert-banner">
           <div className="row-wrap">
-            <AlertTriangle size={18} color="var(--danger)" />
-            <div style={{ flex: 1 }}>
-              <strong style={{ fontSize: 14.5 }}>
-                Phát hiện {discrepancies.length} sai lệch giữa SQLite DB và Router Xiaomi AX3000
-              </strong>
-              <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 2 }}>
-                Chọn đồng bộ để đưa cấu hình về một trạng thái thống nhất (DB là nguồn quản lý chính).
+            <AlertTriangle size={16} strokeWidth={1.5} style={{ color: 'var(--danger)' }} />
+            <div style={{ flex: 1, minWidth: 200 }}>
+              <div style={{ fontSize: 14, fontWeight: 500 }}>
+                Phát hiện {discrepancies.length} sai lệch giữa cơ sở dữ liệu và Router Xiaomi AX3000
+              </div>
+              <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
+                Chọn hướng đồng bộ để đưa cấu hình về cùng một trạng thái
               </div>
             </div>
             <div className="row-wrap">
@@ -773,35 +1001,25 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({ onToast }) => {
                 disabled={reconciling}
                 onClick={() => handleReconcile('push_db_to_router')}
               >
-                <ArrowUpFromLine size={14} /> Đẩy DB → Router
+                <ArrowUpFromLine size={16} strokeWidth={1.5} /> Đẩy DB → Router
               </button>
               <button
                 className="btn btn-sm"
                 disabled={reconciling}
                 onClick={() => handleReconcile('pull_router_to_db')}
               >
-                <ArrowDownToLine size={14} /> Cập nhật DB ← Router
+                <ArrowDownToLine size={16} strokeWidth={1.5} /> Cập nhật DB ← Router
               </button>
             </div>
           </div>
 
-          <div className="stack" style={{ gap: 6 }}>
+          <div className="stack" style={{ gap: 8 }}>
             {discrepancies.map((item) => (
-              <div
-                key={item.id}
-                className="row-wrap"
-                style={{
-                  padding: '8px 12px',
-                  borderRadius: 12,
-                  background: 'rgba(0, 0, 0, 0.35)',
-                  border: '0.75px solid rgba(255,255,255,0.08)',
-                  fontSize: 12.5,
-                }}
-              >
+              <div key={item.id} className="drift-item-row">
                 <div style={{ flex: 1, minWidth: 200 }}>
                   <div>{item.message}</div>
-                  <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 2 }}>
-                    DB: <strong>{item.db_state}</strong> • Router: <strong>{item.router_state}</strong>
+                  <div style={{ fontSize: 12, color: 'var(--text-tertiary)', marginTop: 2 }}>
+                    DB: {item.db_state} · Router: {item.router_state}
                   </div>
                 </div>
                 {item.mac !== 'ROUTER' && (
@@ -830,51 +1048,51 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({ onToast }) => {
 
       {/* Active Pairing Mode Banner */}
       {pairing?.active && (
-        <div className="glass-card stack" style={{ borderColor: 'rgba(255, 159, 10, 0.5)' }}>
+        <div className="pairing-banner">
           <div className="row-wrap">
-            <span className="countdown-pill">
-              <Sparkles size={13} /> Đang mở ghép nối: còn {formatCountdown(livePairingSeconds)}
+            <span className="status-item" style={{ fontSize: 13, fontWeight: 500 }}>
+              <span className="sig-dot accent" />
+              <span>Đang mở ghép nối</span>
+              <span className="mono" style={{ color: 'var(--accent)' }}>
+                {formatCountdown(livePairingSeconds)}
+              </span>
             </span>
             <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
-              Mở mã QR Wi-Fi cho máy mới quét, sau đó duyệt 1 chạm ngay khi máy kết nối.
+              Mở mã QR cho thiết bị mới kết nối và duyệt trực tiếp
             </span>
             <div className="spacer" />
             <button className="btn btn-sm btn-primary" onClick={() => setPairingModalOpen(true)}>
-              <QrCode size={14} /> Mở QR & Quét ({(pairing.candidates || []).length})
+              <QrCode size={16} strokeWidth={1.5} /> Mở QR ({(pairing.candidates || []).length})
             </button>
             <button className="btn btn-sm btn-danger" onClick={handleStopPairing}>
-              Khóa Whitelist ngay
+              Khóa Whitelist
             </button>
           </div>
           {(pairing.candidates || []).length > 0 && (
             <div className="stack" style={{ gap: 8 }}>
               {pairing.candidates!.map((c) => (
-                <div
-                  key={c.mac}
-                  className="row-wrap"
-                  style={{ padding: '10px 12px', borderRadius: 14, background: 'rgba(255,255,255,0.04)' }}
-                >
+                <div key={c.mac} className="drift-item-row">
                   <div>
-                    <strong>{c.display_name}</strong>
-                    <div className="mono" style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                      {c.mac} {c.ips[0] ? `• ${c.ips[0]}` : ''}
+                    <div style={{ fontWeight: 500 }}>{c.display_name}</div>
+                    <div className="mono" style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>
+                      {c.mac} {c.ips[0] ? `· ${c.ips[0]}` : ''}
                     </div>
                   </div>
-                  <div className="spacer" />
-                  <button
-                    className="btn btn-sm"
-                    disabled={busyMac === c.mac}
-                    onClick={() => handleQuickAllow2Hours(c)}
-                    style={{ borderColor: 'rgba(255, 159, 10, 0.5)', color: '#ffd166' }}
-                  >
-                    <Timer size={13} /> Cho phép 2g
-                  </button>
-                  <button
-                    className="btn btn-sm btn-good"
-                    onClick={() => openApproveModal(candidateToDeviceItem(c))}
-                  >
-                    <CheckCircle2 size={14} /> Thêm vào quản lý
-                  </button>
+                  <div className="row">
+                    <button
+                      className="btn btn-sm btn-warn"
+                      disabled={busyMac === c.mac}
+                      onClick={() => handleQuickAllow2Hours(c)}
+                    >
+                      <Timer size={16} strokeWidth={1.5} /> 2 giờ
+                    </button>
+                    <button
+                      className="btn btn-sm btn-primary"
+                      onClick={() => openApproveModal(candidateToDeviceItem(c))}
+                    >
+                      <CheckCircle2 size={16} strokeWidth={1.5} /> Quản lý
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -882,95 +1100,136 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({ onToast }) => {
         </div>
       )}
 
-      {/* Primary Tabs: Quản lý | Hàng chờ | Nhật ký */}
-      <div className="stack" style={{ gap: 10 }}>
-        <div className="filter-bar">
-          <button
-            className={`filter-tab ${mainTab === 'managed' ? 'active' : ''}`}
-            onClick={() => setMainTab('managed')}
-            style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5 }}
-          >
-            <ShieldCheck size={14} className="desktop-only" />
-            <span>Quản lý</span>
-            <span className="badge-count">{managedDevices.length}</span>
-          </button>
+      {/* Unified Toolbar: Segmented Tabs + Search */}
+      <div className="stack" style={{ gap: 12 }}>
+        <div className="toolbar-row">
+          <div className="filter-bar">
+            <button
+              className={`filter-tab ${mainTab === 'managed' ? 'active' : ''}`}
+              onClick={() => setMainTab('managed')}
+            >
+              <span>Quản lý</span>
+              <span className="tab-count">{managedDevices.length}</span>
+            </button>
 
-          <button
-            className={`filter-tab ${mainTab === 'pending' ? 'active' : ''}`}
-            onClick={() => setMainTab('pending')}
-            style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5 }}
-          >
-            <Inbox size={14} className="desktop-only" />
-            <span>Hàng chờ</span>
-            <span className={`badge-count ${pendingDevices.length > 0 ? 'alert' : ''}`}>
-              {pendingDevices.length}
-            </span>
-          </button>
+            <button
+              className={`filter-tab ${mainTab === 'pending' ? 'active' : ''}`}
+              onClick={() => setMainTab('pending')}
+            >
+              <span>Hàng chờ</span>
+              <span className={`tab-count ${pendingDevices.length > 0 ? 'accent' : ''}`}>
+                {pendingDevices.length}
+              </span>
+            </button>
 
-          <button
-            className={`filter-tab ${mainTab === 'operations' ? 'active' : ''}`}
-            onClick={() => setMainTab('operations')}
-            style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5 }}
-          >
-            <History size={14} className="desktop-only" />
-            <span>Nhật ký</span>
-          </button>
+            <button
+              className={`filter-tab ${mainTab === 'operations' ? 'active' : ''}`}
+              onClick={() => setMainTab('operations')}
+            >
+              <span>Nhật ký</span>
+            </button>
+          </div>
+
+          <div className="search-wrap">
+            <Search
+              size={16}
+              strokeWidth={1.5}
+              style={{ position: 'absolute', left: 12, color: 'var(--text-tertiary)', pointerEvents: 'none' }}
+            />
+            <input
+              className="input"
+              style={{ paddingLeft: 36, paddingRight: query ? 36 : 12 }}
+              placeholder={mainTab === 'operations' ? 'Tìm nhật ký' : 'Tìm thiết bị'}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+            {query && (
+              <button
+                type="button"
+                className="search-clear"
+                onClick={() => setQuery('')}
+                aria-label="Xóa tìm kiếm"
+              >
+                <X size={14} strokeWidth={1.5} />
+              </button>
+            )}
+          </div>
         </div>
 
-        <div style={{ position: 'relative' }}>
-          <Search size={15} style={{ position: 'absolute', left: 12, top: 12, color: 'var(--text-secondary)' }} />
-          <input
-            className="input"
-            style={{ paddingLeft: 36 }}
-            placeholder={mainTab === 'operations' ? 'Tìm trong nhật ký...' : 'Tìm tên, ghi chú, IP, MAC...'}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        </div>
+        {/* Sub-filters for Managed tab */}
+        {mainTab === 'managed' && (
+          <div className="sub-pills">
+            <button className={`sub-pill ${subFilter === 'all' ? 'active' : ''}`} onClick={() => setSubFilter('all')}>
+              <span>Tất cả</span>
+              <span className="tab-count">{managedStats.all}</span>
+            </button>
+            <button
+              className={`sub-pill ${subFilter === 'online' ? 'active' : ''}`}
+              onClick={() => setSubFilter('online')}
+            >
+              <span>Trực tuyến</span>
+              <span className="tab-count">{managedStats.online}</span>
+            </button>
+            <button
+              className={`sub-pill ${subFilter === 'timed' ? 'active' : ''}`}
+              onClick={() => setSubFilter('timed')}
+            >
+              <span>Hẹn giờ</span>
+              <span className="tab-count">{managedStats.timed}</span>
+            </button>
+            <button
+              className={`sub-pill ${subFilter === 'blocked' ? 'active' : ''}`}
+              onClick={() => setSubFilter('blocked')}
+            >
+              <span>Đang chặn</span>
+              <span className="tab-count">{managedStats.blocked}</span>
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* Tab 3: Dedicated Operation Logs (Cards on Mobile, Table on Desktop) */}
+      {/* Tab 3: Operation Logs */}
       {mainTab === 'operations' ? (
-        <div className="stack" style={{ gap: 10 }}>
+        <div className="stack" style={{ gap: 12 }}>
           <div className="row">
-            <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-secondary)' }}>
-              Nhật ký thao tác ({filteredOperations.length})
+            <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+              {filteredOperations.length} bản ghi gần nhất
             </span>
             <div className="spacer" />
             <button className="btn btn-sm" onClick={loadOperations} disabled={opsLoading}>
-              <RefreshCw size={13} className={opsLoading ? 'spin' : ''} /> Làm mới
+              <RefreshCw size={16} strokeWidth={1.5} className={opsLoading ? 'spin' : ''} /> Làm mới
             </button>
           </div>
 
           {opsLoading ? (
-            <div className="glass-card" style={{ color: 'var(--text-secondary)', fontSize: 13 }}>
+            <div className="surface-card" style={{ color: 'var(--text-secondary)', fontSize: 13 }}>
               Đang tải nhật ký...
             </div>
           ) : filteredOperations.length === 0 ? (
-            <div className="glass-card" style={{ color: 'var(--text-secondary)', fontSize: 13 }}>
-              Chưa có bản ghi thao tác nào.
+            <div className="surface-card" style={{ color: 'var(--text-secondary)', fontSize: 13 }}>
+              Chưa có bản ghi thao tác nào
             </div>
           ) : (
             <>
-              {/* Mobile Card List */}
+              {/* Mobile Log Cards */}
               <div className="mobile-only stack" style={{ gap: 8, width: '100%' }}>
                 {filteredOperations.map((op) => {
                   const meta = operationActionLabel(op.action);
                   return (
                     <div
                       key={op.id}
-                      className="glass-card"
-                      style={{ padding: '11px 13px', display: 'flex', flexDirection: 'column', gap: 6 }}
+                      className="surface-card"
+                      style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 6 }}
                     >
                       <div className="row">
                         <span className={`pill ${meta.tone}`}>{meta.label}</span>
                         <div className="spacer" />
-                        <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                        <span style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>
                           {formatRelativeTime(op.created_at)}
                         </span>
                       </div>
-                      <div style={{ fontSize: 13.5, lineHeight: 1.4 }}>{op.summary}</div>
-                      <div className="row" style={{ fontSize: 11.5, color: 'var(--text-tertiary)' }}>
+                      <div style={{ fontSize: 13, lineHeight: 1.45 }}>{op.summary}</div>
+                      <div className="row" style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>
                         <span className="mono">{op.target_mac || 'ROUTER'}</span>
                         <div className="spacer" />
                         <span>{op.actor}</span>
@@ -981,7 +1240,7 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({ onToast }) => {
               </div>
 
               {/* Desktop Table */}
-              <div className="glass-card desktop-only" style={{ width: '100%', padding: 14 }}>
+              <div className="device-list-panel desktop-only" style={{ width: '100%' }}>
                 <div className="table-wrap" style={{ width: '100%' }}>
                   <table>
                     <thead>
@@ -989,7 +1248,7 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({ onToast }) => {
                         <th>Thời gian</th>
                         <th>Thao tác</th>
                         <th>Nội dung</th>
-                        <th>MAC</th>
+                        <th>Địa chỉ MAC</th>
                         <th>Thực hiện</th>
                       </tr>
                     </thead>
@@ -998,7 +1257,7 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({ onToast }) => {
                         const meta = operationActionLabel(op.action);
                         return (
                           <tr key={op.id}>
-                            <td style={{ whiteSpace: 'nowrap', color: 'var(--text-secondary)', fontSize: 12 }}>
+                            <td className="mono" style={{ whiteSpace: 'nowrap', color: 'var(--text-tertiary)', fontSize: 12 }}>
                               {formatDateTime(op.created_at)}
                             </td>
                             <td>
@@ -1008,7 +1267,7 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({ onToast }) => {
                             <td className="mono" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
                               {op.target_mac || '—'}
                             </td>
-                            <td style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{op.actor}</td>
+                            <td style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>{op.actor}</td>
                           </tr>
                         );
                       })}
@@ -1021,207 +1280,198 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({ onToast }) => {
         </div>
       ) : (
         <>
-          {/* Sub-filter pills for Managed / Info for Pending */}
-          {mainTab === 'managed' ? (
-            <div className="sub-pills">
-              <button className={`sub-pill ${subFilter === 'all' ? 'active' : ''}`} onClick={() => setSubFilter('all')}>
-                Tất cả ({managedStats.all})
-              </button>
-              <button
-                className={`sub-pill ${subFilter === 'online' ? 'active' : ''}`}
-                onClick={() => setSubFilter('online')}
-              >
-                Đang online ({managedStats.online})
-              </button>
-              <button
-                className={`sub-pill ${subFilter === 'timed' ? 'active' : ''}`}
-                onClick={() => setSubFilter('timed')}
-              >
-                Đang hẹn giờ ({managedStats.timed})
-              </button>
-              <button
-                className={`sub-pill ${subFilter === 'blocked' ? 'active' : ''}`}
-                onClick={() => setSubFilter('blocked')}
-              >
-                Đang chặn ({managedStats.blocked})
-              </button>
+          {/* Aligned 5-Column Device List (Desktop) / 2-Tier Stack (Mobile) */}
+          {loading ? (
+            <div className="surface-card" style={{ color: 'var(--text-secondary)' }}>
+              Đang tải danh sách thiết bị...
+            </div>
+          ) : filteredDevices.length === 0 ? (
+            <div className="surface-card stack" style={{ alignItems: 'center', padding: 32, textAlign: 'center', gap: 12 }}>
+              <span style={{ color: 'var(--text-secondary)', fontSize: 14 }}>
+                {mainTab === 'pending'
+                  ? 'Hàng chờ trống — chưa phát hiện địa chỉ MAC mới'
+                  : 'Không có thiết bị nào khớp bộ lọc hiện tại'}
+              </span>
+              {mainTab === 'pending' && (
+                <button className="btn btn-sm" onClick={handleRescan} disabled={rescanning}>
+                  <RefreshCw size={16} strokeWidth={1.5} /> Quét lại Router
+                </button>
+              )}
             </div>
           ) : (
-            <div
-              className="desktop-only glass-card row-wrap"
-              style={{
-                padding: '11px 14px',
-                background: 'rgba(255, 105, 0, 0.06)',
-                borderColor: 'rgba(255, 105, 0, 0.25)',
-                width: '100%',
-              }}
-            >
-              <Inbox size={15} color="var(--accent)" />
-              <span style={{ fontSize: 12.5, color: 'var(--text-secondary)', flex: 1 }}>
-                MAC mới từ Router tự vào Hàng chờ. Bấm <strong>+ Quản lý</strong> hoặc <strong>Xóa</strong> (chạm vào
-                thẻ để xem chi tiết).
-              </span>
-            </div>
-          )}
+            <div className="device-list-panel">
+              <div className="device-list-header">
+                <span>Thiết bị</span>
+                <span>Kết nối</span>
+                <span>Địa chỉ IP</span>
+                <span>Thời gian</span>
+                <span style={{ textAlign: 'right' }}>Thao tác</span>
+              </div>
 
-          {/* Device List */}
-          <div className="stack" style={{ gap: 10 }}>
-            {loading ? (
-              <div className="glass-card" style={{ color: 'var(--text-secondary)' }}>
-                Đang đọc danh sách thiết bị từ SQLite...
-              </div>
-            ) : filteredDevices.length === 0 ? (
-              <div className="glass-card stack" style={{ alignItems: 'center', padding: 32, textAlign: 'center' }}>
-                <span style={{ color: 'var(--text-secondary)', fontSize: 14 }}>
-                  {mainTab === 'pending'
-                    ? 'Hàng chờ đang trống — không có địa chỉ MAC mới nào chờ duyệt.'
-                    : 'Không có thiết bị nào khớp bộ lọc hiện tại.'}
-                </span>
-                {mainTab === 'pending' && (
-                  <button className="btn btn-sm" onClick={handleRescan} disabled={rescanning}>
-                    <Radar size={14} /> Quét lại Router (Rescan)
-                  </button>
-                )}
-              </div>
-            ) : (
-              filteredDevices.map((d) => {
-                const allowed = mainTab === 'managed' ? d.desired_allowed : d.router_whitelisted;
+              {filteredDevices.map((d) => {
+                const isManaged = mainTab === 'managed';
+                const allowed = isManaged ? d.desired_allowed : d.router_whitelisted;
                 const liveRem = allowed && d.access_expires_at ? computeLiveRemaining(d.access_expires_at, nowMs) : null;
                 const isTimedActive = liveRem !== null && liveRem > 0;
 
-                const statusClass =
-                  mainTab === 'pending'
-                    ? d.online
-                      ? 'pending-online'
-                      : ''
-                    : !allowed
-                      ? 'blocked'
-                      : isTimedActive
-                        ? 'timed'
-                        : d.online
-                          ? 'online'
-                          : '';
+                const dotClass = d.has_discrepancy
+                  ? 'danger'
+                  : isManaged && !allowed
+                    ? 'danger'
+                    : isManaged && isTimedActive
+                      ? 'accent'
+                      : d.online
+                        ? isManaged
+                          ? 'good'
+                          : 'blue'
+                        : '';
 
-                const statusTitle =
-                  mainTab === 'pending'
-                    ? d.online
-                      ? 'Hàng chờ (Đang online)'
-                      : 'Hàng chờ (Offline)'
-                    : !allowed
-                      ? 'Đang chặn Wi-Fi'
-                      : isTimedActive
-                        ? `Đang hẹn giờ • Tự chặn lúc ${formatDateTime(d.access_expires_at)}`
-                        : d.online
-                          ? 'Đang online (Cho phép)'
-                          : 'Offline (Cho phép)';
-
-                const bandTag = d.is_lan
-                  ? 'LAN'
-                  : d.wifi_band
-                    ? `${d.wifi_band}${d.signal != null ? ` ${d.signal}%` : ''}`
-                    : 'Wi-Fi';
-                const metaLine = d.online
-                  ? `${bandTag} • ${d.ips[0] || d.mac} • ${formatDuration(d.session_seconds)}`
-                  : `${formatRelativeTime(d.last_seen_at)} • ${d.notes || d.ips[0] || d.mac}`;
+                const bandLabel = d.is_lan ? 'LAN' : d.wifi_band === '5G' ? '5 GHz' : d.wifi_band === '2.4G' ? '2.4 GHz' : 'Wi-Fi';
 
                 return (
                   <div
                     key={d.mac}
-                    className="device-row"
+                    className={`device-row-item ${d.has_discrepancy ? 'is-drift' : ''}`}
                     onClick={() => setHistoryDevice(d)}
-                    style={{
-                      borderColor: d.has_discrepancy
-                        ? 'rgba(255, 69, 58, 0.55)'
-                        : isTimedActive
-                          ? 'rgba(255, 159, 10, 0.42)'
-                          : mainTab === 'managed' && !allowed
-                            ? 'rgba(255, 69, 58, 0.35)'
-                            : undefined,
-                    }}
                   >
-                    <div className="device-main">
-                      {/* Unified Status Icon: Blocked / Timed / Online / Offline / Drift */}
-                      <div
-                        className={`device-status-icon ${statusClass} ${d.has_discrepancy ? 'drift' : ''}`}
-                        title={d.has_discrepancy ? d.discrepancy_message || statusTitle : statusTitle}
-                      >
-                        {d.has_discrepancy ? (
-                          <AlertTriangle size={16} color="var(--danger)" />
-                        ) : mainTab === 'managed' && !allowed ? (
-                          <ShieldOff size={16} />
-                        ) : mainTab === 'managed' && isTimedActive ? (
-                          <Hourglass size={16} />
-                        ) : d.online ? (
-                          <Wifi size={16} />
-                        ) : (
-                          <WifiOff size={15} />
-                        )}
+                    {/* Column 1: Identity */}
+                    <div className="device-identity">
+                      <div className="device-icon-tile">
+                        {renderSmartDeviceIcon(d, isManaged, allowed, isTimedActive)}
+                        {dotClass && <span className={`sig-dot ${dotClass}`} />}
                       </div>
-
-                      <div className="device-info">
-                        {/* Full unobstructed width for Device Name (up to 2 lines) */}
-                        <div className="device-name">{d.display_name}</div>
-
-                        {/* Secondary line: Countdown + concise status/IP/last-seen */}
-                        <div className="device-sub">
-                          {mainTab === 'managed' && isTimedActive && (
-                            <span className="countdown-pill" style={{ padding: '1px 7px', fontSize: 11 }}>
-                              {formatCountdown(liveRem!)}
+                      <div className="device-name-col">
+                        <div className="device-name-line">
+                          <span className="device-name">{d.display_name}</span>
+                          {d.notes && <span className="device-note">· {d.notes}</span>}
+                          {d.has_discrepancy && <span className="pill danger">Lệch</span>}
+                          {d.sync_status === 'push_failed' && !d.has_discrepancy && (
+                            <span className="pill warn" title={d.sync_error}>
+                              Đang thử lại
                             </span>
                           )}
-                          {d.has_discrepancy && (
-                            <span style={{ color: 'var(--danger)', fontWeight: 600 }}>Lệch Router •</span>
-                          )}
-                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                            {metaLine}
-                          </span>
                         </div>
-
-                        <div
-                          className="row-wrap desktop-only"
-                          style={{ gap: 10, marginTop: 4, fontSize: 11.5, color: 'var(--text-tertiary)' }}
-                        >
-                          <span className="mono">{d.mac}</span>
-                          {d.notes && <span>{d.notes}</span>}
-                          {d.is_randomized_mac && <span style={{ color: 'var(--warn)' }}>MAC ngẫu nhiên</span>}
-                          <span>Tổng 24/7: {formatDuration(d.total_online_seconds)}</span>
+                        <div className="device-mac-sub">
+                          <span>{d.mac}</span>
+                          {d.is_randomized_mac && (
+                            <span style={{ color: 'var(--warn)' }}>MAC ngẫu nhiên</span>
+                          )}
                         </div>
                       </div>
                     </div>
 
-                    {/* Action buttons (Clean 2 buttons on Mobile, full quick bar on Desktop) */}
+                    {/* Column 2 (Desktop): Connection & Signal Gauge */}
+                    <div className="col-cell">
+                      {isManaged && !allowed ? (
+                        <>
+                          <span style={{ color: 'var(--danger)' }}>Đang chặn</span>
+                          <span className="col-cell-sub">{formatRelativeTime(d.last_seen_at)}</span>
+                        </>
+                      ) : d.online ? (
+                        <>
+                          <div className="row" style={{ gap: 8 }}>
+                            <span style={{ color: 'var(--text)' }}>{bandLabel}</span>
+                            {!d.is_lan && <SignalBars signal={d.signal} />}
+                          </div>
+                          {isManaged && isTimedActive ? (
+                            <span className="countdown-text" title={`Tự chặn lúc ${formatDateTime(d.access_expires_at)}`}>
+                              Còn {formatCountdown(liveRem!)}
+                            </span>
+                          ) : (
+                            <span className="col-cell-sub">Trực tuyến</span>
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          <span style={{ color: 'var(--text-tertiary)' }}>Ngoại tuyến</span>
+                          {isManaged && isTimedActive ? (
+                            <span className="countdown-text">Còn {formatCountdown(liveRem!)}</span>
+                          ) : (
+                            <span className="col-cell-sub">{formatRelativeTime(d.last_seen_at)}</span>
+                          )}
+                        </>
+                      )}
+                    </div>
+
+                    {/* Column 3 (Desktop): IP Address */}
+                    <div className="col-cell">
+                      <span className="mono" style={{ color: d.online ? 'var(--text)' : 'var(--text-tertiary)' }}>
+                        {d.ips[0] || '—'}
+                      </span>
+                      {d.origin_name && d.origin_name !== d.display_name && (
+                        <span className="col-cell-sub" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {d.origin_name}
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Column 4 (Desktop): Session & Total 24/7 */}
+                    <div className="col-cell">
+                      <span className="mono" style={{ color: d.online ? 'var(--text)' : 'var(--text-tertiary)' }}>
+                        {d.online && d.session_seconds > 0 ? formatDuration(d.session_seconds) : '—'}
+                      </span>
+                      <span className="col-cell-sub mono">
+                        Tổng {formatDuration(d.total_online_seconds)}
+                      </span>
+                    </div>
+
+                    {/* Mobile Compact Metadata Strip (cleanly aligned under device name) */}
+                    <div className="mobile-meta-strip">
+                      {isManaged && !allowed ? (
+                        <span style={{ color: 'var(--danger)' }}>Đang chặn</span>
+                      ) : d.online ? (
+                        <>
+                          <span style={{ color: 'var(--text)' }}>{bandLabel}</span>
+                          {!d.is_lan && <SignalBars signal={d.signal} />}
+                        </>
+                      ) : (
+                        <span style={{ color: 'var(--text-tertiary)' }}>{formatRelativeTime(d.last_seen_at)}</span>
+                      )}
+                      {isManaged && isTimedActive && (
+                        <span className="countdown-text">Còn {formatCountdown(liveRem!)}</span>
+                      )}
+                      {d.ips[0] && <span className="mono">{d.ips[0]}</span>}
+                      {d.online && d.session_seconds > 0 && (
+                        <span className="mono">Phiên {formatDuration(d.session_seconds)}</span>
+                      )}
+                      {d.total_online_seconds > 0 && (
+                        <span className="mono" style={{ color: 'var(--text-tertiary)' }}>
+                          Tổng {formatDuration(d.total_online_seconds)}
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Column 5: Actions */}
                     {mainTab === 'pending' ? (
-                      <div className="device-actions" onClick={(e) => e.stopPropagation()}>
+                      <div className="device-actions pending-actions" onClick={(e) => e.stopPropagation()}>
                         <button
                           className="btn btn-sm btn-primary"
                           disabled={busyMac === d.mac}
                           onClick={() => openApproveModal(d)}
                         >
-                          <CheckCircle2 size={14} /> Quản lý
+                          <CheckCircle2 size={16} strokeWidth={1.5} /> Thêm quản lý
                         </button>
                         <button
-                          className="btn btn-icon btn-danger"
+                          className="btn btn-icon btn-ghost"
                           disabled={busyMac === d.mac}
                           onClick={() => handleDeleteDevice(d)}
                           title="Xóa khỏi hàng chờ"
+                          aria-label="Xóa khỏi hàng chờ"
+                          style={{ color: 'var(--danger)' }}
                         >
-                          <Trash2 size={14} />
+                          <Trash2 size={16} strokeWidth={1.5} />
                         </button>
                       </div>
                     ) : (
                       <div className="device-actions" onClick={(e) => e.stopPropagation()}>
                         <button
-                          className="btn btn-icon"
+                          className={`btn btn-sm ${isTimedActive ? 'btn-warn' : ''}`}
                           disabled={busyMac === d.mac}
                           onClick={() => openTimerModal(d, isTimedActive)}
-                          title={isTimedActive ? 'Gia hạn hẹn giờ' : 'Cho phép hẹn giờ (2 tiếng)'}
-                          style={
-                            isTimedActive
-                              ? { borderColor: 'rgba(255, 159, 10, 0.55)', color: '#ffd166' }
-                              : undefined
-                          }
+                          title={isTimedActive ? 'Gia hạn hẹn giờ' : 'Hẹn giờ truy cập'}
                         >
-                          <Timer size={15} />
+                          <Timer size={16} strokeWidth={1.5} />
+                          <span className="mobile-only">{isTimedActive ? 'Gia hạn' : 'Hẹn giờ'}</span>
                         </button>
 
                         {allowed ? (
@@ -1230,7 +1480,7 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({ onToast }) => {
                             disabled={busyMac === d.mac}
                             onClick={() => handleQuickPolicy(d, 'blocked')}
                           >
-                            Chặn
+                            <span>Chặn</span>
                           </button>
                         ) : (
                           <button
@@ -1238,63 +1488,71 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({ onToast }) => {
                             disabled={busyMac === d.mac}
                             onClick={() => handleQuickPolicy(d, 'permanent')}
                           >
-                            Mở
+                            <span>Mở</span>
                           </button>
                         )}
 
                         <button
-                          className="btn btn-icon desktop-only"
+                          className="btn btn-icon mobile-only"
+                          onClick={() => setHistoryDevice(d)}
+                          title="Chi tiết thiết bị"
+                          aria-label="Chi tiết thiết bị"
+                        >
+                          <MoreHorizontal size={16} strokeWidth={1.5} />
+                        </button>
+
+                        <button
+                          className="btn btn-icon btn-ghost desktop-only"
                           onClick={() => {
                             setRenameTarget(d);
                             setRenameValue(d.display_name);
                             setRenameNotes(d.notes || '');
                           }}
-                          title="Đổi tên & ghi chú"
+                          title="Đổi tên và ghi chú"
                         >
-                          <Edit3 size={14} />
+                          <Edit3 size={16} strokeWidth={1.5} />
                         </button>
 
                         <button
-                          className="btn btn-icon desktop-only"
+                          className="btn btn-icon btn-ghost desktop-only"
                           onClick={() => setHistoryDevice(d)}
                           title="Lịch sử thiết bị"
                         >
-                          <Clock size={14} />
+                          <Clock size={16} strokeWidth={1.5} />
                         </button>
 
                         <button
-                          className="btn btn-icon desktop-only"
+                          className="btn btn-icon btn-ghost desktop-only"
                           disabled={busyMac === d.mac}
                           onClick={() => handleDeleteDevice(d)}
                           title="Xóa thiết bị"
-                          style={{ color: 'var(--danger)' }}
                         >
-                          <Trash2 size={14} />
+                          <Trash2 size={16} strokeWidth={1.5} />
                         </button>
                       </div>
                     )}
                   </div>
                 );
-              })
-            )}
-          </div>
+              })}
+            </div>
+          )}
 
           {/* Restore deleted bar */}
           {snap && snap.deleted_count > 0 && (
-            <div className="row" style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 4 }}>
-              <span>Đang ẩn {snap.deleted_count} thiết bị đã xóa.</span>
+            <div className="row" style={{ fontSize: 13, color: 'var(--text-tertiary)' }}>
+              <span>Đang ẩn {snap.deleted_count} thiết bị đã xóa</span>
               <button
-                className="btn btn-sm"
+                className="btn btn-sm btn-ghost"
                 onClick={async () => {
                   const r = await apiRequest<{ restored_count: number }>('/api/v1/devices/restore-deleted', {
                     method: 'POST',
                   });
-                  onToast(`Đã khôi phục ${r.restored_count} thiết bị về Hàng chờ.`);
+                  onToast(`Đã khôi phục ${r.restored_count} thiết bị về hàng chờ`);
                   setMainTab('pending');
                   loadFromDb();
                 }}
               >
-                <RotateCcw size={13} /> Khôi phục về Hàng chờ
+                <RotateCcw size={16} strokeWidth={1.5} /> Khôi phục
               </button>
             </div>
           )}

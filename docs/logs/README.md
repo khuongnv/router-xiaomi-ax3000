@@ -2,6 +2,7 @@
 
 | Ngày | Tệp Nhật Ký | Nhiệm Vụ | Agent Chủ Trì | Trạng Thái |
 | :--- | :--- | :--- | :--- | :--- |
+| 2026-12-20 | [2026-12-20_frontend_liquid_glass_ui_redesign.md](./2026-12-20_frontend_liquid_glass_ui_redesign.md) | Nâng cấp UI Frontend Liquid Glass tinh tế, hiển thị thông tin giàu trực quan & tối ưu Mobile | web-lab-specialist | ✅ Hoàn thành |
 | 2026-12-20 | [2026-12-20_release_v2_0_3.md](./2026-12-20_release_v2_0_3.md) | Phát hành Mi Wi-Fi Guard v2.0.3 (Khắc phục triệt để mất đồng bộ DB ↔ Router Xiaomi 5 lớp) | qa-release-specialist | ✅ Hoàn thành |
 | 2026-12-20 | [2026-12-20_backend_router_sync_hardening.md](./2026-12-20_backend_router_sync_hardening.md) | Khắc phục mất đồng bộ DB ↔ Router Xiaomi AX3000 (5 lớp phòng thủ) | lead-architect | ✅ Hoàn thành |
 | 2026-12-14 | [`2026-12-14_security_hardening_remove_unused_apis.md`](./2026-12-14_security_hardening_remove_unused_apis.md) | Gỡ bỏ đổi mật khẩu quản trị và xóa toàn bộ API dư thừa không dùng cho Mobile App | `lead-architect` | ✅ Hoàn thành |

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Check, Copy, Download, Eye, EyeOff, QrCode, RefreshCw, Save, Wifi, X } from 'lucide-react';
+import { Check, Copy, Download, Eye, EyeOff, QrCode, RefreshCw, Save, X } from 'lucide-react';
 import { apiRequest } from '../api/client';
 import { ConfirmModal } from '../components/ConfirmModal';
 import type { WifiBand } from '../types';
@@ -86,13 +86,16 @@ export const WifiPage: React.FC<WifiPageProps> = ({ onToast }) => {
     <div className="stack">
       <div className="page-header">
         <div>
-          <h2 className="page-title">Wi-Fi & Chia sẻ QR</h2>
-          <p className="page-sub">Quản lý băng tần 2.4 GHz / 5 GHz và tạo mã QR kết nối nhanh ngay trên máy</p>
+          <h2 className="page-title">Wi-Fi</h2>
+          <p className="page-sub">Cấu hình băng tần 2.4 GHz, 5 GHz và chia sẻ mã QR cục bộ</p>
         </div>
-        <div className="row">
-          <span className={`pill ${bsd ? 'good' : ''}`}>Band Steering: {bsd ? 'Bật' : 'Tắt'}</span>
+        <div className="row" style={{ gap: 12 }}>
+          <span className="status-item" style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+            <span className={`sig-dot ${bsd ? 'good' : ''}`} />
+            Band Steering: {bsd ? 'Bật' : 'Tắt'}
+          </span>
           <button className="btn btn-sm" onClick={load} disabled={loading}>
-            <RefreshCw size={14} className={loading ? 'spin' : ''} /> Làm mới
+            <RefreshCw size={16} strokeWidth={1.5} className={loading ? 'spin' : ''} /> Làm mới
           </button>
         </div>
       </div>
@@ -295,60 +298,50 @@ const WifiBandCard: React.FC<WifiBandCardProps> = ({
   };
 
   return (
-    <form className="glass-card stack" onSubmit={handleSave}>
+    <form className="surface-card stack" onSubmit={handleSave}>
       <div className="row">
-        <span className={`pill ${is5G ? 'blue' : 'accent'}`}>
-          <Wifi size={13} /> {label}
+        <span className="status-item" style={{ fontSize: 15, fontWeight: 500, color: 'var(--text)' }}>
+          <span className={`sig-dot ${on ? (is5G ? 'blue' : 'accent') : ''}`} />
+          <span>{label}</span>
         </span>
         <div className="spacer" />
-        <label className="row" style={{ cursor: 'pointer', fontSize: 13 }}>
+        <label className="ios-switch">
+          <span style={{ color: on ? 'var(--text-secondary)' : 'var(--text-tertiary)' }}>
+            {on ? 'Đang phát' : 'Đã tắt'}
+          </span>
           <input type="checkbox" checked={on} onChange={(e) => setOn(e.target.checked)} />
-          <span>{on ? 'Đang phát' : 'Đã tắt'}</span>
+          <span className="ios-switch-track">
+            <span className="ios-switch-thumb" />
+          </span>
         </label>
       </div>
 
       {/* Inline QR Share Strip */}
       {qrUrl && (
-        <div
-          className="row"
-          style={{
-            padding: 12,
-            borderRadius: 16,
-            background: 'rgba(255, 255, 255, 0.04)',
-            border: '0.75px solid var(--rim)',
-            opacity: on ? 1 : 0.45,
-          }}
-        >
+        <div className="wifi-qr-strip" style={{ opacity: on ? 1 : 0.45 }}>
           <button
             type="button"
+            className="wifi-qr-thumb"
             onClick={openShareModal}
-            style={{
-              background: '#ffffff',
-              padding: 6,
-              borderRadius: 12,
-              border: 'none',
-              cursor: 'pointer',
-              flexShrink: 0,
-            }}
-            title="Bấm để phóng to mã QR"
+            title="Phóng to mã QR"
           >
             <img src={qrUrl} alt={`QR ${ssid}`} style={{ width: 84, height: 84, display: 'block' }} />
           </button>
 
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontWeight: 700, fontSize: 14, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            <div style={{ fontWeight: 500, fontSize: 15, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {ssid}
             </div>
-            <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 3 }}>
-              {on ? 'Quét mã để kết nối Wi-Fi nhanh (tạo offline 100%)' : 'Wi-Fi băng tần này đang tắt'}
+            <div style={{ fontSize: 12, color: 'var(--text-tertiary)', marginTop: 4 }}>
+              {on ? 'Quét mã để kết nối nhanh' : 'Băng tần hiện đang tắt'}
             </div>
-            <div className="row-wrap" style={{ marginTop: 8, gap: 6 }}>
+            <div className="row-wrap" style={{ marginTop: 12, gap: 8 }}>
               <button type="button" className="btn btn-sm btn-primary" onClick={openShareModal}>
-                <QrCode size={13} /> Phóng to QR
+                <QrCode size={16} strokeWidth={1.5} /> Phóng to QR
               </button>
               {pwd && (
                 <button type="button" className="btn btn-sm" onClick={() => onCopyPassword(pwd)}>
-                  <Copy size={13} /> Chép mật khẩu
+                  <Copy size={16} strokeWidth={1.5} /> Chép mật khẩu
                 </button>
               )}
             </div>
@@ -398,9 +391,12 @@ const WifiBandCard: React.FC<WifiBandCardProps> = ({
             </div>
           </div>
 
-          <label className="row" style={{ fontSize: 13, color: 'var(--text-secondary)', cursor: 'pointer' }}>
-            <input type="checkbox" checked={hidden} onChange={(e) => setHidden(e.target.checked)} disabled={!on} />
+          <label className="ios-switch" style={{ justifyContent: 'space-between', color: 'var(--text-secondary)' }}>
             <span>Ẩn tên Wi-Fi (Hidden SSID)</span>
+            <input type="checkbox" checked={hidden} onChange={(e) => setHidden(e.target.checked)} disabled={!on} />
+            <span className="ios-switch-track">
+              <span className="ios-switch-thumb" />
+            </span>
           </label>
         </div>
       </details>

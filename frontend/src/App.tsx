@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { LogOut, Router, Smartphone, Wifi, type LucideIcon } from 'lucide-react';
+import { LogOut, Smartphone, Wifi, type LucideIcon } from 'lucide-react';
 import { loadStoredAuth, logout } from './api/client';
 import { DevicesPage } from './pages/DevicesPage';
 import { LoginPage } from './pages/LoginPage';
@@ -47,52 +47,81 @@ export const App: React.FC = () => {
     <div className="app-shell">
       {/* Compact Mobile Top Bar */}
       <header className="mobile-topbar">
-        <div className="brand-icon" style={{ width: 32, height: 32, borderRadius: 10 }}>
-          <Router size={17} />
+        <div className="brand-mark">
+          <img src="/icon-192.png" alt="Mi Wi-Fi Guard" />
         </div>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 15, fontWeight: 700, letterSpacing: '-0.01em' }}>Mi Wi-Fi</div>
-          <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>AX3000 • Mac M1 Pro 24/7</div>
+          <div className="brand-title" style={{ fontSize: 15 }}>
+            Mi Wi-Fi Guard
+          </div>
+          <div className="brand-sub" style={{ marginTop: 2 }}>
+            <span className="sig-dot good" />
+            <span>Xiaomi AX3000</span>
+          </div>
         </div>
         <button
-          className="btn btn-icon"
+          className="btn btn-icon btn-ghost"
           onClick={handleLogout}
           title="Đăng xuất"
-          style={{ color: 'var(--danger)' }}
+          aria-label="Đăng xuất"
         >
-          <LogOut size={15} />
+          <LogOut size={16} strokeWidth={1.5} />
         </button>
       </header>
 
-      {/* Desktop Sidebar */}
+      {/* Quiet Graphite Desktop Sidebar */}
       <aside className="sidebar">
         <div className="brand">
-          <div className="brand-icon">
-            <Router size={20} />
+          <div className="brand-mark">
+            <img src="/icon-192.png" alt="Mi Wi-Fi Guard" />
           </div>
-          <div>
-            <div className="brand-title">Mi Router AX3000</div>
-            <div className="brand-sub">Mac M1 Pro • 24/7</div>
+          <div style={{ minWidth: 0 }}>
+            <div className="brand-title">Mi Wi-Fi Guard</div>
+            <div className="brand-sub">
+              <span className="sig-dot good" />
+              <span>AX3000 · 24/7</span>
+            </div>
           </div>
         </div>
 
-        {NAV_ITEMS.map(({ id, label, icon: Icon }) => (
-          <button
-            key={id}
-            className={`nav-item ${tab === id ? 'active' : ''}`}
-            onClick={() => setTab(id)}
-          >
-            <Icon size={18} />
-            <span>{label}</span>
-          </button>
-        ))}
+        <div className="nav-section-label">Điều khiển</div>
+        <div className="nav-list">
+          {NAV_ITEMS.map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              className={`nav-item ${tab === id ? 'active' : ''}`}
+              onClick={() => setTab(id)}
+            >
+              <span className="nav-icon-box">
+                <Icon size={16} strokeWidth={1.5} />
+              </span>
+              <span>{label}</span>
+            </button>
+          ))}
+        </div>
+
+        <div className="sidebar-meta">
+          <div className="sidebar-meta-row">
+            <span>Bộ định tuyến</span>
+            <span className="mono" style={{ color: 'var(--text-secondary)' }}>
+              RA80
+            </span>
+          </div>
+          <div className="sidebar-meta-row">
+            <span>Lưu trữ</span>
+            <span style={{ color: 'var(--text-secondary)' }}>SQLite cục bộ</span>
+          </div>
+          <div className="sidebar-meta-row">
+            <span>Tài khoản</span>
+            <span style={{ color: 'var(--text)' }}>{auth.user.username}</span>
+          </div>
+        </div>
 
         <div className="sidebar-footer">
-          <div style={{ padding: '0 10px', fontSize: 12, color: 'var(--text-secondary)' }}>
-            Tài khoản: <strong style={{ color: 'var(--text)' }}>{auth.user.username}</strong>
-          </div>
-          <button className="nav-item" onClick={handleLogout} style={{ color: 'var(--danger)' }}>
-            <LogOut size={17} />
+          <button className="nav-item" onClick={handleLogout}>
+            <span className="nav-icon-box">
+              <LogOut size={16} strokeWidth={1.5} />
+            </span>
             <span>Đăng xuất</span>
           </button>
         </div>
@@ -106,7 +135,7 @@ export const App: React.FC = () => {
       <nav className="mobile-dock" aria-label="Điều hướng chính">
         {NAV_ITEMS.map(({ id, label, icon: Icon }) => (
           <button key={id} className={tab === id ? 'active' : ''} onClick={() => setTab(id)}>
-            <Icon size={17} />
+            <Icon size={16} strokeWidth={1.5} />
             <span>{label}</span>
           </button>
         ))}
