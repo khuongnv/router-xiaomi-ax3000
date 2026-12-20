@@ -55,12 +55,13 @@ async def list_devices(
 
 @router.post("/sync")
 async def sync_devices(
+    force: bool = Query(default=False),
     _: dict[str, Any] = Depends(get_current_user),
     svc: DeviceService = Depends(get_device_service),
 ) -> dict[str, Any]:
     """Background sync between Router and SQLite: updates live cache & reports any discrepancies."""
     try:
-        return await svc.sync_from_router_async(poll_interval_seconds=0)
+        return await svc.sync_from_router_async(poll_interval_seconds=0, force=force)
     except Exception as e:
         raise _handle_router_error(e) from e
 

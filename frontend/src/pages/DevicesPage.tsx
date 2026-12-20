@@ -204,11 +204,15 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({ onToast }) => {
         });
         if (anyHitZero && !expiredSyncLockRef.current) {
           expiredSyncLockRef.current = true;
-          syncWithRouterSilent().finally(() => {
-            window.setTimeout(() => {
-              expiredSyncLockRef.current = false;
-            }, 2500);
-          });
+          window.setTimeout(() => {
+            loadFromDb()
+              .then(() => syncWithRouterSilent())
+              .finally(() => {
+                window.setTimeout(() => {
+                  expiredSyncLockRef.current = false;
+                }, 8000);
+              });
+          }, 1500);
         }
       }
     }, 1000);
@@ -647,6 +651,13 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({ onToast }) => {
               {syncingBg ? (
                 <span className="pill warn">
                   <RefreshCw size={11} className="spin" /> Đối soát Router...
+                </span>
+              ) : snap?.diagnostics.router_reachable === false ? (
+                <span
+                  className="pill warn"
+                  title={snap.diagnostics.last_sync_error || 'Router tạm mất kết nối — đang hiển thị dữ liệu SQLite'}
+                >
+                  <WifiOff size={11} /> Router tạm bận • Dùng DB
                 </span>
               ) : discrepancies.length > 0 ? (
                 <span className="pill danger">

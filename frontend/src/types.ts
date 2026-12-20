@@ -34,6 +34,10 @@ export interface RouterDiagnostics {
   active_rule_count: number;
   last_synced_at: string | null;
   last_sync_error: string | null;
+  router_reachable?: boolean;
+  consecutive_sync_errors?: number;
+  last_auto_reconcile_at?: string | null;
+  auto_reconcile_enabled?: boolean;
   pairing: PairingStatus;
   warnings: string[];
 }
@@ -68,6 +72,9 @@ export interface DeviceItem {
   has_discrepancy: boolean;
   discrepancy_type: string | null;
   discrepancy_message: string | null;
+  sync_status?: 'synced' | 'pending_push' | 'push_failed' | string;
+  sync_error?: string;
+  drift_streak?: number;
   is_cleanable: boolean;
   is_randomized_mac: boolean;
   wifi_band: string | null;

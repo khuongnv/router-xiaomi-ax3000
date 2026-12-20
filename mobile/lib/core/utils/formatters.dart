@@ -118,6 +118,10 @@ String operationActionLabel(String action) {
       return 'Đẩy DB → Router';
     case 'reconcile_pull_router':
       return 'Cập nhật DB ← Router';
+    case 'auto_reconcile':
+      return 'Tự động đồng bộ DB → Router';
+    case 'startup_recovery':
+      return 'Tự khóa Whitelist sau khởi động lại';
     case 'switch_filter_mode':
       return 'Đổi chế độ lọc';
     case 'pairing_start':

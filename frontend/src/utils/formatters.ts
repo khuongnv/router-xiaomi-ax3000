@@ -128,6 +128,10 @@ export function operationActionLabel(action: string): { label: string; tone: str
       return { label: 'Đẩy DB → Router', tone: 'accent' };
     case 'reconcile_pull_router':
       return { label: 'Cập nhật DB ← Router', tone: 'blue' };
+    case 'auto_reconcile':
+      return { label: 'Tự đồng bộ DB → Router', tone: 'accent' };
+    case 'startup_recovery':
+      return { label: 'Khóa lại sau khởi động', tone: 'warn' };
     case 'switch_filter_mode':
       return { label: 'Đổi chế độ lọc', tone: 'warn' };
     case 'pairing_start':

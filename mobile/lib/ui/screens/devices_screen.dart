@@ -58,10 +58,11 @@ class _DevicesScreenState extends State<DevicesScreen> {
       setState(() => _now = now);
       _checkExpiredTimers(now);
     });
-    _autoSyncTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+    // Backend 24/7 poller already syncs Router every 15s; Mobile refreshes SQLite DB directly (0 router load)
+    _autoSyncTimer = Timer.periodic(const Duration(seconds: 25), (_) {
       if (!mounted || _syncing || _rescanning) return;
       if (_snapshot?.diagnostics.pairing.active == true) return;
-      _syncSilent();
+      _reloadDbOnly();
     });
   }
 
@@ -82,9 +83,12 @@ class _DevicesScreenState extends State<DevicesScreen> {
       return rem != null && rem <= 0;
     });
     if (!hasZero) return;
-    if (_lastAutoExpireSync != null && now.difference(_lastAutoExpireSync!).inSeconds < 12) return;
+    if (_lastAutoExpireSync != null && now.difference(_lastAutoExpireSync!).inSeconds < 15) return;
     _lastAutoExpireSync = now;
-    _syncSilent();
+    Future<void>.delayed(const Duration(seconds: 2), () {
+      if (!mounted) return;
+      _reloadDbOnly();
+    });
   }
 
   Future<void> _loadInitialDbThenSync() async {
@@ -444,14 +448,19 @@ class _DevicesScreenState extends State<DevicesScreen> {
   }
 
   Widget _buildSyncPill() {
+    final diag = _snapshot?.diagnostics;
     final driftCount = _snapshot?.discrepancies.length ?? 0;
+    final routerReachable = diag?.routerReachable ?? true;
     Color color = AppColors.good;
     String label = 'Khớp Router';
     if (_syncing || _rescanning) {
       color = AppColors.blue;
       label = 'Đang đối soát...';
-    } else if (driftCount > 0) {
+    } else if (!routerReachable) {
       color = AppColors.warn;
+      label = 'Router tạm bận';
+    } else if (driftCount > 0) {
+      color = AppColors.bad;
       label = '$driftCount lệch Router';
     }
     return Container(

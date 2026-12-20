@@ -46,6 +46,9 @@ void main() {
         'wifi_filter_mode': 1,
         'is_whitelist_mode': true,
         'active_rule_count': 1,
+        'router_reachable': false,
+        'consecutive_sync_errors': 2,
+        'last_sync_error': 'Router busy',
         'pairing': {'active': false, 'remaining_seconds': 0},
       },
       'discrepancies': [
@@ -69,6 +72,8 @@ void main() {
           'desired_allowed': true,
           'router_whitelisted': false,
           'has_discrepancy': true,
+          'sync_status': 'push_failed',
+          'sync_error': 'uci busy',
           'access_expires_at': '2030-01-01T00:00:00Z',
           'access_remaining_seconds': 3600,
         },
@@ -87,10 +92,17 @@ void main() {
     expect(snap.pendingCount, 1);
     expect(snap.timedCount, 1);
     expect(snap.deletedCount, 2);
+    expect(snap.diagnostics.routerReachable, isFalse);
+    expect(snap.diagnostics.consecutiveSyncErrors, 2);
+    expect(snap.diagnostics.lastSyncError, 'Router busy');
     expect(snap.discrepancies.length, 1);
     expect(snap.devices.first.isManaged, isTrue);
     expect(snap.devices.first.hasDiscrepancy, isTrue);
+    expect(snap.devices.first.syncStatus, 'push_failed');
+    expect(snap.devices.first.syncError, 'uci busy');
     expect(snap.devices.last.isPending, isTrue);
+    expect(operationActionLabel('auto_reconcile'), 'Tự động đồng bộ DB → Router');
+    expect(operationActionLabel('startup_recovery'), 'Tự khóa Whitelist sau khởi động lại');
   });
 
   test('UpdateService compares SemVer and picks best MiWifiGuard APK asset by ABI', () {

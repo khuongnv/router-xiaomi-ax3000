@@ -38,11 +38,18 @@ class Settings(BaseSettings):
     admin_username: str = "admin"
     admin_password: str = "admin123"
 
-    # Background Poller & Pairing
+    # Background Poller, Pairing & Sync Hardening
     poll_interval_seconds: int = 15
     event_retention_days: int = 60
     pairing_duration_seconds: int = 300
     enable_poller: bool = True
+    sync_min_interval_seconds: float = 3.0
+    write_sync_grace_seconds: float = 5.0
+    write_pacing_seconds: float = 0.25
+    auto_reconcile_enabled: bool = True
+    auto_reconcile_min_streak: int = 2
+    auto_reconcile_cooldown_seconds: int = 60
+    auto_reconcile_max_ratio: float = 0.5
 
     # CORS origins (comma separated)
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"

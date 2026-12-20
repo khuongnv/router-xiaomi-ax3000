@@ -125,6 +125,10 @@ class DeviceRepository:
     def set_json_state(self, key: str, data: dict[str, Any]) -> None:
         self.set_state(key, json.dumps(data, ensure_ascii=False))
 
+    def delete_state(self, key: str) -> None:
+        with self.db.write() as conn:
+            conn.execute("DELETE FROM app_state WHERE key = ?", (key,))
+
     # ---- Devices ----
     def list_all(self) -> dict[str, dict[str, Any]]:
         with self.db.read() as conn:
@@ -395,6 +399,10 @@ class DeviceRepository:
         access_expires_at: Any = _UNSET,
         router_whitelisted: Any = _UNSET,
         router_blocked: Any = _UNSET,
+        sync_status: Any = _UNSET,
+        sync_error: Any = _UNSET,
+        last_policy_updated_at: Any = _UNSET,
+        drift_streak: Any = _UNSET,
     ) -> dict[str, Any]:
         now = utc_now_iso()
         m = mac.strip().upper()
@@ -405,6 +413,12 @@ class DeviceRepository:
                 d_allow = 0 if desired_allowed is _UNSET else (1 if desired_allowed else 0)
                 r_wl = 0 if router_whitelisted is _UNSET else (1 if router_whitelisted else 0)
                 r_blk = 0 if router_blocked is _UNSET else (1 if router_blocked else 0)
+                s_status = "synced" if sync_status is _UNSET else str(sync_status)
+                s_err = "" if sync_error is _UNSET else str(sync_error)
+                p_upd = now if (last_policy_updated_at is _UNSET and desired_allowed is not _UNSET) else (
+                    None if last_policy_updated_at is _UNSET else last_policy_updated_at
+                )
+                d_streak = 0 if drift_streak is _UNSET else max(0, int(drift_streak))
                 cname = (custom_name or "").strip()
                 conn.execute(
                     """
@@ -413,8 +427,9 @@ class DeviceRepository:
                         is_online, is_lan, is_randomized_mac, session_seconds, first_seen_at,
                         is_hidden, management_status, managed_at, desired_allowed,
                         access_expires_at, router_whitelisted, router_blocked, router_wan_blocked,
+                        sync_status, sync_error, last_policy_updated_at, drift_streak,
                         notes, updated_at
-                    ) VALUES (?, ?, ?, '', '', 0, 0, 0, 0, ?, 0, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+                    ) VALUES (?, ?, ?, '', '', 0, 0, 0, 0, ?, 0, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         m,
@@ -427,6 +442,10 @@ class DeviceRepository:
                         exp,
                         r_wl,
                         r_blk,
+                        s_status,
+                        s_err,
+                        p_upd,
+                        d_streak,
                         (notes or "").strip(),
                         now,
                     ),
@@ -440,6 +459,16 @@ class DeviceRepository:
                 next_allow = int(prev.get("desired_allowed") or 0) if desired_allowed is _UNSET else (1 if desired_allowed else 0)
                 next_rwl = int(prev.get("router_whitelisted") or 0) if router_whitelisted is _UNSET else (1 if router_whitelisted else 0)
                 next_rblk = int(prev.get("router_blocked") or 0) if router_blocked is _UNSET else (1 if router_blocked else 0)
+                next_s_status = prev.get("sync_status") or "synced" if sync_status is _UNSET else str(sync_status)
+                next_s_err = prev.get("sync_error") or "" if sync_error is _UNSET else str(sync_error)
+                if last_policy_updated_at is _UNSET:
+                    next_p_upd = now if desired_allowed is not _UNSET else prev.get("last_policy_updated_at")
+                else:
+                    next_p_upd = last_policy_updated_at
+                if drift_streak is _UNSET:
+                    next_streak = 0 if next_s_status == "synced" else int(prev.get("drift_streak") or 0)
+                else:
+                    next_streak = max(0, int(drift_streak))
                 managed_at = prev.get("managed_at")
                 if management_status == "managed" and not managed_at:
                     managed_at = now
@@ -457,6 +486,10 @@ class DeviceRepository:
                         access_expires_at = ?,
                         router_whitelisted = ?,
                         router_blocked = ?,
+                        sync_status = ?,
+                        sync_error = ?,
+                        last_policy_updated_at = ?,
+                        drift_streak = ?,
                         is_hidden = 0,
                         updated_at = ?
                     WHERE mac = ?
@@ -471,11 +504,72 @@ class DeviceRepository:
                         next_exp,
                         next_rwl,
                         next_rblk,
+                        next_s_status,
+                        next_s_err,
+                        next_p_upd,
+                        next_streak,
                         now,
                         m,
                     ),
                 )
         return self.get(m)  # type: ignore[return-value]
+
+    def set_sync_status(self, mac: str, sync_status: str, sync_error: str = "") -> None:
+        now = utc_now_iso()
+        m = mac.strip().upper()
+        with self.db.write() as conn:
+            conn.execute(
+                """
+                UPDATE devices
+                SET sync_status = ?,
+                    sync_error = ?,
+                    drift_streak = CASE WHEN ? = 'synced' THEN 0 ELSE drift_streak END,
+                    updated_at = ?
+                WHERE mac = ?
+                """,
+                (sync_status, sync_error, sync_status, now, m),
+            )
+
+    def update_drift_streaks(
+        self,
+        drifting_macs: set[str],
+        grace_macs: set[str] | None = None,
+    ) -> dict[str, int]:
+        """Increment drift_streak for persistently drifting MACs and reset synced ones."""
+        now = utc_now_iso()
+        grace = grace_macs or set()
+        streaks: dict[str, int] = {}
+        with self.db.write() as conn:
+            rows = conn.execute("SELECT mac, drift_streak, sync_status FROM devices").fetchall()
+            for row in rows:
+                mac = str(row["mac"]).upper()
+                prev_streak = int(row["drift_streak"] or 0)
+                if mac in drifting_macs:
+                    if mac in grace:
+                        next_streak = prev_streak
+                    else:
+                        next_streak = prev_streak + 1
+                    if next_streak != prev_streak:
+                        conn.execute(
+                            "UPDATE devices SET drift_streak = ?, updated_at = ? WHERE mac = ?",
+                            (next_streak, now, mac),
+                        )
+                    streaks[mac] = next_streak
+                else:
+                    if prev_streak != 0 or row["sync_status"] != "synced":
+                        conn.execute(
+                            """
+                            UPDATE devices
+                            SET drift_streak = 0,
+                                sync_status = 'synced',
+                                sync_error = '',
+                                updated_at = ?
+                            WHERE mac = ?
+                            """,
+                            (now, mac),
+                        )
+                    streaks[mac] = 0
+        return streaks
 
     def set_access_expiration(self, mac: str, expires_at_iso: str | None) -> None:
         now = utc_now_iso()

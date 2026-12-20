@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import random
 import re
@@ -16,9 +17,22 @@ from typing import Any
 class RouterError(RuntimeError):
     """Raised when communicating with or authenticating against Xiaomi Router fails."""
 
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: int | None = None,
+        endpoint: str | None = None,
+        transient: bool = False,
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        self.endpoint = endpoint
+        self.transient = transient
+
 
 class RouterClient:
-    """Thread-safe LuCI client supporting SHA1/SHA256 newEncryptMode, nonce, stok caching & retry."""
+    """Thread-safe, serialized LuCI client supporting SHA1/SHA256 newEncryptMode, nonce, stok caching & retry."""
 
     def __init__(
         self,
@@ -35,7 +49,8 @@ class RouterClient:
         self.username = username
         self.timeout = timeout
         self.token: str | None = None
-        self._lock = threading.Lock()
+        # Single re-entrant I/O lock ensures concurrent threads never race on stok refresh or Xiaomi LuCI/UCI
+        self._lock = threading.RLock()
 
     @property
     def configured(self) -> bool:
@@ -113,23 +128,47 @@ class RouterClient:
         query: str = "",
         body: bytes | None = None,
         retry: bool = True,
+        retry_transient_get: bool = True,
     ) -> tuple[int, str]:
-        tok = self._ensure_token()
-        url = f"{self.host}/cgi-bin/luci/;stok={tok}/api/{endpoint}" + (f"?{query}" if query else "")
-        try:
-            txt = self._open(url, body)
-        except urllib.error.HTTPError as e:
-            if e.code in (401, 403) and retry:
-                self._invalidate(tok)
-                return self.call_raw(endpoint, query, body, False)
-            return e.code, json.dumps({"code": e.code, "msg": str(e)})
-        except Exception as e:
-            raise RouterError(f"Lỗi kết nối router ({endpoint}): {e}") from e
+        with self._lock:
+            tok = self._ensure_token()
+            url = f"{self.host}/cgi-bin/luci/;stok={tok}/api/{endpoint}" + (f"?{query}" if query else "")
+            try:
+                txt = self._open(url, body)
+            except urllib.error.HTTPError as e:
+                if e.code in (401, 403) and retry:
+                    self._invalidate(tok)
+                    return self.call_raw(endpoint, query, body, False, retry_transient_get)
+                if e.code in (500, 502, 503, 504) and body is None and retry_transient_get:
+                    time.sleep(0.3)
+                    return self.call_raw(endpoint, query, body, retry, False)
+                return e.code, json.dumps({"code": e.code, "msg": str(e)})
+            except (
+                urllib.error.URLError,
+                http.client.HTTPException,
+                TimeoutError,
+                ConnectionError,
+                OSError,
+            ) as e:
+                if body is None and retry_transient_get:
+                    time.sleep(0.3)
+                    return self.call_raw(endpoint, query, body, retry, False)
+                raise RouterError(
+                    f"Lỗi kết nối router ({endpoint}): {e}",
+                    endpoint=endpoint,
+                    transient=True,
+                ) from e
+            except Exception as e:
+                raise RouterError(
+                    f"Lỗi kết nối router ({endpoint}): {e}",
+                    endpoint=endpoint,
+                    transient=True,
+                ) from e
 
-        if retry and '"code":401' in txt.replace(" ", ""):
-            self._invalidate(tok)
-            return self.call_raw(endpoint, query, body, False)
-        return 200, txt
+            if retry and '"code":401' in txt.replace(" ", ""):
+                self._invalidate(tok)
+                return self.call_raw(endpoint, query, body, False, retry_transient_get)
+            return 200, txt
 
     def call(
         self,
@@ -148,4 +187,31 @@ class RouterClient:
             parsed = json.loads(txt)
             return parsed if isinstance(parsed, dict) else {"code": status, "data": parsed}
         except ValueError:
-            return {"code": status, "msg": "non-json", "raw": txt[:200]}
+            return {"code": status if status != 200 else -2, "msg": "non-json", "raw": txt[:200]}
+
+    def call_checked(
+        self,
+        endpoint: str,
+        params: dict[str, Any] | None = None,
+        post: bool = False,
+    ) -> dict[str, Any]:
+        """Call router endpoint and enforce a valid JSON dict with code == 0."""
+        res = self.call(endpoint, params=params, post=post)
+        if not isinstance(res, dict):
+            raise RouterError(
+                f"Phản hồi router không hợp lệ ({endpoint})",
+                code=-2,
+                endpoint=endpoint,
+                transient=True,
+            )
+        code = res.get("code")
+        if code != 0:
+            msg = str(res.get("msg") or f"code={code}")
+            transient = code in (-2, -1, 401, 403, 500, 502, 503, 504) or msg == "non-json"
+            raise RouterError(
+                f"Router trả lỗi tại {endpoint} (code={code}): {msg}",
+                code=code if isinstance(code, int) else -1,
+                endpoint=endpoint,
+                transient=transient,
+            )
+        return res

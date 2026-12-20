@@ -57,6 +57,15 @@ class BackgroundPoller:
             self._task = None
 
     async def poll_once(self) -> None:
+        # If Pairing expired or previously failed to re-lock, retry locking Whitelist right away
+        if self.device_service.needs_pairing_close():
+            try:
+                await asyncio.to_thread(self.device_service.stop_pairing, True, "timer_24x7")
+            except Exception as e:
+                self.last_error = str(e)
+                logger.warning("Retry closing expired Pairing Mode failed: %s", e)
+                return
+
         # Pause heavy 5-call router poll while Pairing Mode is actively scanning so AX3000 LuCI stays snappy
         if self.device_service.is_pairing_active:
             return

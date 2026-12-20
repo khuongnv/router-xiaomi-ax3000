@@ -54,6 +54,13 @@ def create_app(
             router=rc,
             repo=device_repo,
             pairing_duration_seconds=cfg.pairing_duration_seconds,
+            sync_min_interval_seconds=cfg.sync_min_interval_seconds,
+            write_sync_grace_seconds=cfg.write_sync_grace_seconds,
+            write_pacing_seconds=cfg.write_pacing_seconds,
+            auto_reconcile_enabled=cfg.auto_reconcile_enabled,
+            auto_reconcile_min_streak=cfg.auto_reconcile_min_streak,
+            auto_reconcile_cooldown_seconds=cfg.auto_reconcile_cooldown_seconds,
+            auto_reconcile_max_ratio=cfg.auto_reconcile_max_ratio,
         )
         poller = BackgroundPoller(
             device_service=device_service,
@@ -69,6 +76,12 @@ def create_app(
         app.state.device_service = device_service
         app.state.poller = poller
 
+        if rc.configured:
+            try:
+                device_service.recover_pairing_on_startup()
+            except Exception as e:
+                logging.getLogger("mirouter.main").warning("Startup pairing recovery deferred: %s", e)
+
         if cfg.enable_poller and rc.configured:
             poller.start()
 
@@ -76,7 +89,8 @@ def create_app(
             yield
         finally:
             await poller.stop()
-            device_service.stop_pairing(restore_whitelist=False)
+            # Preserve persisted pairing_state_v1 in SQLite so next startup safely re-locks if expired
+            device_service.cancel_pairing_timer()
 
     # Disable public OpenAPI/Swagger endpoints to prevent API enumeration on public HTTPS
     app = FastAPI(

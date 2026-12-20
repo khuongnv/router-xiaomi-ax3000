@@ -101,6 +101,10 @@ class RouterDiagnostics {
     required this.activeRuleCount,
     required this.pairing,
     this.lastSyncedAt,
+    this.lastSyncError,
+    this.routerReachable = true,
+    this.consecutiveSyncErrors = 0,
+    this.autoReconcileEnabled = true,
   });
 
   final bool wifiFilterEnabled;
@@ -109,6 +113,10 @@ class RouterDiagnostics {
   final int activeRuleCount;
   final PairingStatus pairing;
   final String? lastSyncedAt;
+  final String? lastSyncError;
+  final bool routerReachable;
+  final int consecutiveSyncErrors;
+  final bool autoReconcileEnabled;
 
   factory RouterDiagnostics.fromJson(Map<String, dynamic> j) => RouterDiagnostics(
         wifiFilterEnabled: j['wifi_filter_enabled'] == true,
@@ -116,6 +124,10 @@ class RouterDiagnostics {
         isWhitelistMode: j['is_whitelist_mode'] == true,
         activeRuleCount: int.tryParse('${j['active_rule_count'] ?? 0}') ?? 0,
         lastSyncedAt: j['last_synced_at']?.toString(),
+        lastSyncError: j['last_sync_error']?.toString(),
+        routerReachable: j['router_reachable'] != false,
+        consecutiveSyncErrors: int.tryParse('${j['consecutive_sync_errors'] ?? 0}') ?? 0,
+        autoReconcileEnabled: j['auto_reconcile_enabled'] != false,
         pairing: j['pairing'] is Map
             ? PairingStatus.fromJson(Map<String, dynamic>.from(j['pairing'] as Map))
             : const PairingStatus(active: false, remainingSeconds: 0),
@@ -141,6 +153,8 @@ class DeviceItem {
     required this.isRandomizedMac,
     required this.managementStatus,
     this.discrepancyMessage,
+    this.syncStatus = 'synced',
+    this.syncError = '',
     this.wifiBand,
     this.signal,
     this.sessionSeconds = 0,
@@ -165,6 +179,8 @@ class DeviceItem {
   final bool routerWhitelisted;
   final bool hasDiscrepancy;
   final String? discrepancyMessage;
+  final String syncStatus;
+  final String syncError;
   final bool isCleanable;
   final bool isRandomizedMac;
   final String managementStatus; // 'managed' | 'pending' | 'deleted'
@@ -196,6 +212,8 @@ class DeviceItem {
         routerWhitelisted: j['router_whitelisted'] == true || (j['router_whitelisted'] == null && j['whitelisted'] == true),
         hasDiscrepancy: j['has_discrepancy'] == true,
         discrepancyMessage: j['discrepancy_message']?.toString(),
+        syncStatus: '${j['sync_status'] ?? 'synced'}',
+        syncError: '${j['sync_error'] ?? ''}',
         isCleanable: j['is_cleanable'] == true,
         isRandomizedMac: j['is_randomized_mac'] == true,
         managementStatus: '${j['management_status'] ?? 'managed'}',

@@ -55,6 +55,10 @@ CREATE TABLE IF NOT EXISTS devices (
     router_whitelisted INTEGER NOT NULL DEFAULT 0,
     router_blocked INTEGER NOT NULL DEFAULT 0,
     router_wan_blocked INTEGER NOT NULL DEFAULT 0,
+    sync_status TEXT NOT NULL DEFAULT 'synced',
+    sync_error TEXT NOT NULL DEFAULT '',
+    last_policy_updated_at TEXT,
+    drift_streak INTEGER NOT NULL DEFAULT 0,
     notes TEXT NOT NULL DEFAULT '',
     updated_at TEXT NOT NULL
 );
@@ -106,6 +110,10 @@ DEVICE_MIGRATIONS: list[tuple[str, str]] = [
     ("router_whitelisted", "ALTER TABLE devices ADD COLUMN router_whitelisted INTEGER NOT NULL DEFAULT 0"),
     ("router_blocked", "ALTER TABLE devices ADD COLUMN router_blocked INTEGER NOT NULL DEFAULT 0"),
     ("router_wan_blocked", "ALTER TABLE devices ADD COLUMN router_wan_blocked INTEGER NOT NULL DEFAULT 0"),
+    ("sync_status", "ALTER TABLE devices ADD COLUMN sync_status TEXT NOT NULL DEFAULT 'synced'"),
+    ("sync_error", "ALTER TABLE devices ADD COLUMN sync_error TEXT NOT NULL DEFAULT ''"),
+    ("last_policy_updated_at", "ALTER TABLE devices ADD COLUMN last_policy_updated_at TEXT"),
+    ("drift_streak", "ALTER TABLE devices ADD COLUMN drift_streak INTEGER NOT NULL DEFAULT 0"),
 ]
 
 
